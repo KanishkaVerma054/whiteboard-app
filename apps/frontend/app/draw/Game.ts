@@ -1,4 +1,4 @@
-import { Tool } from "@/components/Canvas";
+import { Tool } from "@/components/Toolbar";
 import { toShape } from "./http";
 import {
   CANVAS_STORAGE_KEY,
