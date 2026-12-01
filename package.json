@@ -3,10 +3,15 @@
   "private": true,
   "scripts": {
     "build": "turbo build",
+    "build:http-server": "cd apps/http-server && pnpm run build",
     "dev": "turbo dev",
     "lint": "turbo lint",
     "format": "prettier --write \"**/*.{ts,tsx,md}\"",
-    "check-types": "turbo check-types"
+    "check-types": "turbo check-types",
+    "start:web": "cd apps/frontend && pnpm run start",
+    "start:backend": "cd apps/http-server && pnpm run start",
+    "start:websocket": "cd apps/ws-server && pnpm run start",
+    "db:generate": "cd packages/db && npx prisma generate && cd ../.."
   },
   "devDependencies": {
     "prettier": "^3.10.1",

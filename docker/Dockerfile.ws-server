@@ -1,0 +1,54 @@
+FROM node:22-alpine AS base
+
+### Stage1: builder
+FROM base AS builder
+
+WORKDIR /home/server
+
+ARG DATABASE_URL=postgresql://postgres:mysecretpassword@localhost:5432/exeldraw?sslmode=disable
+ARG REDIS_URL=redis://localhost:6379
+
+# copying the required packages from root
+COPY ./package.json ./package.json
+COPY ./pnpm-lock.yaml ./pnpm-lock.yaml
+COPY ./pnpm-workspace.yaml ./pnpm-workspace.yaml
+COPY .npmrc .npmrc
+COPY ./turbo.json ./turbo.json
+
+# copying the required packages from packages folder
+COPY ./packages/db ./packages/db
+COPY ./packages/redis ./packages/redis
+COPY ./packages/common ./packages/common
+COPY ./packages/backend-common ./packages/backend-common
+COPY ./packages/typescript-config ./packages/typescript-config
+
+# copying required files from the http-server
+COPY ./apps/ws-server/src ./apps/ws-server/src
+COPY ./apps/ws-server/package.json ./apps/ws-server/package.json
+COPY ./apps/ws-server/tsconfig.json ./apps/ws-server/tsconfig.json
+COPY ./apps/ws-server/turbo.json ./apps/ws-server/turbo.json
+
+ENV DATABASE_URL=${DATABASE_URL}
+ENV REDIS_URL=${REDIS_URL}
+
+# install all the dependencies and packages
+RUN pnpm install
+
+# generating the prisma client
+RUN pnpm run db:generate 
+
+# build
+RUN pnpm build
+
+### Stage 2: runner
+
+FROM base AS runner
+
+WORKDIR /home/server
+
+# Copying files from builder
+COPY --from=builder home/server/ws-server/dist home/server/ws-server/dist
+
+EXPOSE 4000
+
+CMD ["node", "dist/index.js"]

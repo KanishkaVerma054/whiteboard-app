@@ -1,6 +1,8 @@
-node_modules
-.next
-dist
-.turbo
+**/node_modules
+**/.next
+**/dist
+**/.turbo
+**/tsconfig.tsbuildinfo
+**/.env*
+!**/.env.example
 .git
-.env*

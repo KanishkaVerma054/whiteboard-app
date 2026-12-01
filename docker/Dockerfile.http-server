@@ -1,0 +1,68 @@
+FROM node:22-alpine AS base
+
+
+### Stage1: builder
+FROM base AS builder
+
+WORKDIR /home/server
+
+# installing pnpm
+RUN npm install -g pnpm
+
+ARG DATABASE_URL=DATABASE_URL
+
+# copying the required packages from root
+COPY ./package.json ./package.json
+COPY ./pnpm-lock.yaml ./pnpm-lock.yaml
+COPY ./pnpm-workspace.yaml ./pnpm-workspace.yaml
+COPY .npmrc .npmrc
+COPY ./turbo.json ./turbo.json
+
+# copying the required packages from packages folder
+COPY ./packages/db ./packages/db
+COPY ./packages/common ./packages/common
+COPY ./packages/backend-common ./packages/backend-common
+COPY ./packages/typescript-config ./packages/typescript-config
+
+# copying required files from the http-server
+COPY ./apps/http-server/src ./apps/http-server/src
+COPY ./apps/http-server/package.json ./apps/http-server/package.json
+COPY ./apps/http-server/tsconfig.json ./apps/http-server/tsconfig.json
+COPY ./apps/http-server/turbo.json ./apps/http-server/turbo.json
+
+ENV DATABASE_URL=${DATABASE_URL}
+
+# install all the dependencies and packages
+RUN pnpm install --frozen-lockfile --filter http-server...
+
+# generating the prisma client
+RUN pnpm run db:generate 
+
+# build
+RUN pnpm build:http-server
+
+### Stage 2: runner
+FROM base AS runner
+
+WORKDIR /home/server
+
+# Copying files from builder
+# COPY --from=builder home/server/apps/http-server/dist apps/http-server/dist
+
+# the root node_modules holds pnpm's .pnpm store; the others are symlinks into it
+COPY --from=builder /home/server/node_modules ./node_modules
+COPY --from=builder /home/server/package.json ./package.json
+COPY --from=builder /home/server/packages/db ./packages/db
+COPY --from=builder /home/server/packages/common ./packages/common
+COPY --from=builder /home/server/packages/backend-common ./packages/backend-common
+
+# the app: build output + package.json + its node_modules links only, no src or tsconfig
+COPY --from=builder /home/server/apps/http-server/dist ./apps/http-server/dist
+COPY --from=builder /home/server/apps/http-server/package.json ./apps/http-server/package.json
+COPY --from=builder /home/server/apps/http-server/node_modules ./apps/http-server/node_modules
+
+WORKDIR /home/server/apps/http-server
+
+EXPOSE 3001
+
+CMD ["node", "dist/index.js"]
