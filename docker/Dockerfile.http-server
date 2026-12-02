@@ -1,68 +1,55 @@
 FROM node:22-alpine AS base
 
+RUN npm install -g pnpm@12.21.0
 
-### Stage1: builder
+WORKDIR /home/server
+
+### Stage 1: builder
 FROM base AS builder
 
-WORKDIR /home/server
-
-# installing pnpm
-RUN npm install -g pnpm
-
-ARG DATABASE_URL=DATABASE_URL
-
-# copying the required packages from root
-COPY ./package.json ./package.json
-COPY ./pnpm-lock.yaml ./pnpm-lock.yaml
-COPY ./pnpm-workspace.yaml ./pnpm-workspace.yaml
-COPY .npmrc .npmrc
-COPY ./turbo.json ./turbo.json
-
-# copying the required packages from packages folder
-COPY ./packages/db ./packages/db
-COPY ./packages/common ./packages/common
-COPY ./packages/backend-common ./packages/backend-common
-COPY ./packages/typescript-config ./packages/typescript-config
-
-# copying required files from the http-server
-COPY ./apps/http-server/src ./apps/http-server/src
-COPY ./apps/http-server/package.json ./apps/http-server/package.json
-COPY ./apps/http-server/tsconfig.json ./apps/http-server/tsconfig.json
-COPY ./apps/http-server/turbo.json ./apps/http-server/turbo.json
-
+ARG DATABASE_URL=postgresql://user:password@localhost:5432/db
 ENV DATABASE_URL=${DATABASE_URL}
 
-# install all the dependencies and packages
+# Copying the package.json pnpm-workspace.yaml .npmrc turbo.json
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc turbo.json ./
+COPY packages/db packages/db
+COPY packages/common packages/common
+COPY packages/backend-common packages/backend-common
+COPY packages/typescript-config packages/typescript-config
+COPY apps/http-server apps/http-server
+
 RUN pnpm install --frozen-lockfile --filter http-server...
+RUN pnpm run db:generate
+RUN pnpm --filter http-server build
 
-# generating the prisma client
-RUN pnpm run db:generate 
+### Stage2: runner
+FROM node:22-alpine AS runner
 
-# build
-RUN pnpm build:http-server
-
-### Stage 2: runner
-FROM base AS runner
+ENV NODE_ENV=production
 
 WORKDIR /home/server
 
-# Copying files from builder
-# COPY --from=builder home/server/apps/http-server/dist apps/http-server/dist
+# Only the manifest files
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+COPY packages/db/package.json packages/db/package.json
+COPY packages/common/package.json packages/common/package.json
+COPY packages/backend-common/package.json packages/backend-common/package.json
+COPY packages/typescript-config/package.json packages/typescript-config/package.json
+COPY apps/http-server/package.json apps/http-server/package.json
 
-# the root node_modules holds pnpm's .pnpm store; the others are symlinks into it
-COPY --from=builder /home/server/node_modules ./node_modules
-COPY --from=builder /home/server/package.json ./package.json
-COPY --from=builder /home/server/packages/db ./packages/db
-COPY --from=builder /home/server/packages/common ./packages/common
-COPY --from=builder /home/server/packages/backend-common ./packages/backend-common
+#
+RUN npm install -g pnpm@12.21.0 \
+ && pnpm install --prod --frozen-lockfile --filter http-server... --ignore-scripts \
+ && rm -rf "$(pnpm store path)" /root/.cache /root/.local/share/pnpm \
+ && npm uninstall -g pnpm \
+ && npm cache clean --force
 
-# the app: build output + package.json + its node_modules links only, no src or tsconfig
-COPY --from=builder /home/server/apps/http-server/dist ./apps/http-server/dist
-COPY --from=builder /home/server/apps/http-server/package.json ./apps/http-server/package.json
-COPY --from=builder /home/server/apps/http-server/node_modules ./apps/http-server/node_modules
+# built output from stage 1
+COPY --from=builder /home/server/packages/db/src packages/db/src
+COPY --from=builder /home/server/packages/common/src packages/common/src
+COPY --from=builder /home/server/packages/backend-common/src packages/backend-common/src
+COPY --from=builder /home/server/apps/http-server/dist apps/http-server/dist
 
 WORKDIR /home/server/apps/http-server
-
 EXPOSE 3001
-
 CMD ["node", "dist/index.js"]
