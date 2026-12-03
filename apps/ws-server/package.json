@@ -11,7 +11,6 @@
     "dev": "npm run build && npm run start"
   },
   "devDependencies": {
-    "@repo/backend-common": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^22.20.5",
@@ -22,6 +21,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@repo/backend-common": "workspace:*",
     "@repo/db": "workspace:*",
     "@repo/redis": "workspace:*",
     "jsonwebtoken": "^9.0.3",

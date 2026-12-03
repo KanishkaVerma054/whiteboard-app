@@ -1,54 +1,61 @@
 FROM node:22-alpine AS base
 
-### Stage1: builder
-FROM base AS builder
+RUN npm install -g pnpm@12.21.0
 
 WORKDIR /home/server
 
-ARG DATABASE_URL=postgresql://postgres:mysecretpassword@localhost:5432/exeldraw?sslmode=disable
+### Stage 1: builder
+FROM base AS builder
+
+ARG DATABASE_URL=postgresql://user:password@localhost:5432/db
 ARG REDIS_URL=redis://localhost:6379
-
-# copying the required packages from root
-COPY ./package.json ./package.json
-COPY ./pnpm-lock.yaml ./pnpm-lock.yaml
-COPY ./pnpm-workspace.yaml ./pnpm-workspace.yaml
-COPY .npmrc .npmrc
-COPY ./turbo.json ./turbo.json
-
-# copying the required packages from packages folder
-COPY ./packages/db ./packages/db
-COPY ./packages/redis ./packages/redis
-COPY ./packages/common ./packages/common
-COPY ./packages/backend-common ./packages/backend-common
-COPY ./packages/typescript-config ./packages/typescript-config
-
-# copying required files from the http-server
-COPY ./apps/ws-server/src ./apps/ws-server/src
-COPY ./apps/ws-server/package.json ./apps/ws-server/package.json
-COPY ./apps/ws-server/tsconfig.json ./apps/ws-server/tsconfig.json
-COPY ./apps/ws-server/turbo.json ./apps/ws-server/turbo.json
 
 ENV DATABASE_URL=${DATABASE_URL}
 ENV REDIS_URL=${REDIS_URL}
 
-# install all the dependencies and packages
-RUN pnpm install
+# Copying the package.json pnpm-workspace.yaml .npmrc turbo.json
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc turbo.json ./
+COPY packages/db packages/db
+COPY packages/redis packages/redis
+COPY packages/common packages/common
+COPY packages/backend-common packages/backend-common
+COPY packages/typescript-config packages/typescript-config
+COPY apps/ws-server apps/ws-server
 
-# generating the prisma client
-RUN pnpm run db:generate 
+RUN pnpm install --frozen-lockfile --filter ws-server...
+RUN pnpm run db:generate
+RUN pnpm --filter ws-server build
 
-# build
-RUN pnpm build
+### Stage2: runner
+FROM node:22-alpine AS runner
 
-### Stage 2: runner
-
-FROM base AS runner
+ENV NODE_ENV=production
 
 WORKDIR /home/server
 
-# Copying files from builder
-COPY --from=builder home/server/ws-server/dist home/server/ws-server/dist
+# Only the manifest files
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+COPY packages/db/package.json packages/db/package.json
+COPY packages/redis/package.json packages/redis/package.json
+COPY packages/common/package.json packages/common/package.json
+COPY packages/backend-common/package.json packages/backend-common/package.json
+COPY packages/typescript-config/package.json packages/typescript-config/package.json
+COPY apps/ws-server/package.json apps/ws-server/package.json
 
+#
+RUN npm install -g pnpm@12.21.0 \
+ && pnpm install --prod --frozen-lockfile --filter ws-server... --ignore-scripts \
+ && rm -rf "$(pnpm store path)" /root/.cache /root/.local/share/pnpm \
+ && npm uninstall -g pnpm \
+ && npm cache clean --force
+
+# built output from stage 1
+COPY --from=builder /home/server/packages/db/src packages/db/src
+COPY --from=builder /home/server/packages/redis/src packages/redis/src
+COPY --from=builder /home/server/packages/common/src packages/common/src
+COPY --from=builder /home/server/packages/backend-common/src packages/backend-common/src
+COPY --from=builder /home/server/apps/ws-server/dist apps/ws-server/dist
+
+WORKDIR /home/server/apps/ws-server
 EXPOSE 4000
-
 CMD ["node", "dist/index.js"]
