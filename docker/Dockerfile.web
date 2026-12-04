@@ -6,8 +6,8 @@ RUN npm install -g pnpm@12.21.0
 FROM base AS builder
 
 # Adding ARGs
-ARG NEXT_PUBLIC_HTTP_BACKEND
-ARG NEXT_PUBLIC_WS_URL
+ARG NEXT_PUBLIC_HTTP_BACKEND=ws://localhost:8081
+ARG NEXT_PUBLIC_WS_URL=ws://localhost:8080
 
 WORKDIR /home/app
 
@@ -23,15 +23,15 @@ COPY ./packages/typescript-config ./packages/typescript-config
 COPY ./turbo.json ./turbo.json
 
 # copying required files for frontend
-COPY ./apps/frontend ./apps/web
+COPY ./apps/web ./apps/web
 
-RUN pnpm install --frozen-lockfile --filter frontend...
+RUN pnpm install --frozen-lockfile --filter web...
 
 # Setting the envs
 ENV NEXT_PUBLIC_HTTP_BACKEND=${NEXT_PUBLIC_HTTP_BACKEND}
 ENV NEXT_PUBLIC_WS_URL=${NEXT_PUBLIC_WS_URL}
 
-RUN pmpm build
+RUN pnpm build:web
 
 # Stage2: runner
 
@@ -40,11 +40,12 @@ FROM node:22-alpine AS runner
 WORKDIR /home/app
 
 ENV NODE_ENV=production
+ENV HOSTNAME=0.0.0.0
 
-COPY --from=builder /home/app/web/.next/standalone ./home/app/web/.next/standalone
-COPY --from=builder /home/app/web/.next/static ./home/app/web/.next/static
-COPY --from=builder /home/apps/web/public ./apps/web/public
+COPY --from=builder /home/app/apps/web/.next/standalone ./
+COPY --from=builder /home/app/apps/web/.next/static ./apps/web/.next/static
+COPY --from=builder /home/app/apps/web/public ./apps/web/public
 
 EXPOSE 3000
 
-CMD ["node", "apps/frontend/server.js"]
+CMD ["node", "apps/web/server.js"]
