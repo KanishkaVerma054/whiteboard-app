@@ -37,6 +37,11 @@ services:
       - "3000:3000"
     depends_on:
       - nginx
+  http-server:
+    image: kanishka054/whiteboard:http-server
+    depends_on:
+      postgres:
+        condition: service_healthy
 
 volumes:
   pgdata:
