@@ -19,29 +19,43 @@ services:
   
   redis:
     image: redis:7-alpine
+    ports:
+      - "6379:6379"
     healthcheck:
-      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 5
-  nginx: 
-    image: nginx:alpine
-    volumes:
-      - ./infra/nginx.conf:/etc/nginx/nginx.conf:ro
+  http-server:
+    image: kanishka054/whiteboard:http-server
+    environment:
+      - DATABASE_URL
+      - JWT_SECRET
     ports:
-      - "8080:8080"
-      - "8081:8081"
+      - "3001:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+  ws-server:
+    image: kanishka054/whiteboard:ws-server
+    environment:
+      - DATABASE_URL
+      - JWT_SECRET
+      - REDIS_URL
+    ports:
+      - "4000:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
   web:
     image: kanishka054/whiteboard:web
     ports:
       - "3000:3000"
     depends_on:
-      - nginx
-  http-server:
-    image: kanishka054/whiteboard:http-server
-    depends_on:
-      postgres:
-        condition: service_healthy
+      - http-server
+      - ws-server
 
 volumes:
   pgdata:

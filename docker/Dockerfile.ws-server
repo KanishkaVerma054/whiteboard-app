@@ -7,8 +7,8 @@ WORKDIR /home/server
 ### Stage 1: builder
 FROM base AS builder
 
-ARG DATABASE_URL=postgresql://user:password@localhost:5432/db
-ARG REDIS_URL=redis://localhost:6379
+ARG DATABASE_URL
+ARG REDIS_URL
 
 ENV DATABASE_URL=${DATABASE_URL}
 ENV REDIS_URL=${REDIS_URL}
