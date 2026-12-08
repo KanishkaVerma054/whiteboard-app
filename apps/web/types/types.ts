@@ -66,3 +66,6 @@ export type OutgoingMessage =
     | {type: "shape_delete"; shapeId: string; roomId: string};
 
 export type StoredShapeRow = {message: string; shapeId: string | null};
+
+//-------------Standalone canvas-------------
+export const STANDALONE_ROOM_ID = "standalone";

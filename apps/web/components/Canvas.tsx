@@ -1,3 +1,5 @@
+"use client"
+
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Game } from "@/app/draw/Game";
@@ -10,7 +12,7 @@ import { ZoomControls } from "./ZoomControls";
 
 const ERASER_CURSOR = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Ccircle cx='7' cy='7' r='5' fill='black' stroke='white'/%3E%3C/svg%3E") 8 8, auto`;
 
-const Canvas = ({ roomId, token }: { roomId: string; token: string }) => {
+const Canvas = ({ roomId, token }: { roomId: string | null; token: string | null }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [game, setGame] = useState<Game>();
   const [selectedTool, setSelectedTool] = useState<Tool>("select");
@@ -21,10 +23,10 @@ const Canvas = ({ roomId, token }: { roomId: string; token: string }) => {
 
   useEffect(() => {
     if (canvasRef.current) {
-      const g = new Game(canvasRef.current, roomId, token, setScale,  setPanel, setIsConnected, () => {
+      const g = new Game(canvasRef.current, roomId, token, setScale,  setPanel, setIsConnected, roomId ? () => {
         clearToken();
         router.push(`/signin?callbackUrl=${encodeURIComponent(`/canvas/${roomId}`)}`);
-      } );
+      } : undefined);
       setGame(g);
 
       return () => {
@@ -70,6 +72,15 @@ const Canvas = ({ roomId, token }: { roomId: string; token: string }) => {
         onZoomOut={() => game?.setScale(scale - ZOOM_STEP)}
         onReset={() => game?.setScale(1)}
       />
+      {roomId === null && (
+        <button className="fixed top-4 right-4 rounded-lg bg-neutral-800 px-3 py-2 text-sm text-white hover:bg-neutral-700 select-none"
+        onClick={() => {
+          if(window.confirm("Clear the whole canvas?"))
+          game?.clearAllShapes();
+        }}>
+          Clear Canvas
+        </button>
+      )}
     </div>
   );
 };

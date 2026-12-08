@@ -24,6 +24,7 @@ import {
   ROTATE_HANDLE_OFFSET,
   SELECTION_COLOR,
   SELECTION_PADDING,
+  STANDALONE_ROOM_ID,
   StoredShapeRow,
   StrokeEdge,
   StrokeStyle,
@@ -206,15 +207,15 @@ export class Game {
   private isSynced = false;
 
   private socket: WebSocket | null = null;
-  private token: string;
+  private token: string | null;
   private isConnected = false;
   private onConnectionChange?: (isConnected: boolean) => void;
   private onAuthError?: () => void;
 
   constructor(
     canvas: HTMLCanvasElement,
-    roomId: string,
-    token: string,
+    roomId: string | null,
+    token: string | null,
     onScaleChangeCallback: (scale: number) => void,
     onPanelChange?: (state: PanelState | null) => void,
     onConnectionChange?: (isConnected: boolean) => void,
@@ -223,15 +224,15 @@ export class Game {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d")!;
     this.existingShapes = [];
-    this.roomId = roomId;
-    // this.socket = socket;
-    this.token = token;
     this.clicked = false;
     this.onScaleChangeCallback = onScaleChangeCallback;
     this.onPanelChange = onPanelChange;
     this.onConnectionChange = onConnectionChange;
-    this.onAuthError = onAuthError
-    this.messageQueue = new MessageQueue(roomId);
+    this.onAuthError = onAuthError;
+    this.isStandalone = roomId === null;
+    this.roomId = roomId ?? STANDALONE_ROOM_ID;
+    this.token = token;
+    this.messageQueue = new MessageQueue(this.roomId); // here it will not use the roomId paramenter intead this.roomId be used
     this.init();
     // this.initHandlers();
     this.initMouseHandlers();
@@ -356,53 +357,6 @@ export class Game {
     this.clearCanvas();
   }
 
-  // initHandlers() {
-  //   this.socket.onmessage = (event) => {
-  //     const message = JSON.parse(event.data);
-
-  //     if (message.type == "chat") {
-  //       const parsedShape = JSON.parse(message.message);
-  //       // the server echoes our own new shapes back to us too, and we already pushed
-  //       // them locally when creating — skip anything we already have by id
-  //       if (
-  //         isKnownShape(parsedShape.shape) &&
-  //         !this.existingShapes.some((s) => s.id === parsedShape.shape.id)
-  //       ) {
-  //         this.existingShapes.push(parsedShape.shape);
-  //         this.clearCanvas();
-  //       }
-  //     } else if (message.type === "shape_update") {
-  //       const parsed = JSON.parse(message.message);
-  //       if (isKnownShape(parsed.shape)) {
-  //         const index = this.existingShapes.findIndex(
-  //           (s) => s.id === message.shapeId
-  //         );
-  //         if (index !== -1) {
-  //           this.existingShapes[index] = parsed.shape;
-  //           this.clearCanvas();
-  //         }
-  //       }
-  //     } else if (message.type === "shape_delete") {
-  //       const index = this.existingShapes.findIndex(
-  //         (s) => s.id === message.shapeId
-  //       );
-  //       if (index !== -1) {
-  //         this.existingShapes.splice(index, 1);
-  //         if (this.selectedShapeIndex === index) {
-  //           this.selectedShapeIndex = null;
-  //         } else if (
-  //           this.selectedShapeIndex !== null &&
-  //           this.selectedShapeIndex > index
-  //         ) {
-  //           // keep pointing at the same shape after the splice shifts everything after it down by one
-  //           this.selectedShapeIndex -= 1;
-  //         }
-  //         this.clearCanvas();
-  //       }
-  //     }
-  //   };
-  // }
-
   // ClearCanvas(){} -> Clears everything; Redraws the permanent shapes; Draw the current preview shape
   clearCanvas() {
     if (this.destroyed) return;
@@ -456,6 +410,18 @@ export class Game {
       this.drawSelectionOutline(this.existingShapes[this.selectedShapeIndex]);
     }
     this.syncPanel();
+  }
+
+  clearAllShapes() {
+    if(!this.isStandalone) return;
+    this.existingShapes = [];
+    this.selectedShapeIndex = null;
+    this.activeHandle = null;
+    this.isDraggingShape = false;
+    this.eraserMarkedIds.clear();
+    localStorage.removeItem(CANVAS_STORAGE_KEY);
+    this.syncPanel();
+    this.clearCanvas();
   }
 
   private drawShape(shape: Shape) {
@@ -1939,8 +1905,20 @@ export class Game {
   //   }
   // }
   private send(msg: OutgoingMessage) {
+    if(this.isStandalone) {
+      this.saveShapeToStorage();
+      return
+    }
     this.messageQueue.enqueue(msg);
     this.flushQueue();
+  }
+
+  private saveShapeToStorage() {
+    try {
+      localStorage.setItem(CANVAS_STORAGE_KEY, JSON.stringify(this.existingShapes));
+    } catch (e) {
+      console.error("Error saving shapes to localStorage:", e)
+    }
   }
 
   private flushQueue() {
@@ -1953,6 +1931,8 @@ export class Game {
   }
 
   private connectWebSocket() {
+
+    if(this.isStandalone || !this.token) return;
     // Don't open a second socket if one is already connecting or open
     if (
       this.socket &&
