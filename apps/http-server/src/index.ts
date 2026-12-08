@@ -129,6 +129,68 @@ app.post("/room", middleware, async (req, res) => {
     }
 })
 
+// rooms created by the logged-in user, newest first (for the dashboard sidebar)
+app.get("/rooms", middleware, async (req, res) => {
+    const userId = req.userId;
+    if (!userId) {
+        res.status(400).json({
+            message: "User ID is missing" 
+        });
+        return;
+    }
+    try {
+        const rooms = await prismaClient.room.findMany({
+            where: { adminId: userId },
+            orderBy: { createdAt: "desc" },
+            select: { id: true, slug: true, createdAt: true }
+        });
+        res.json({ rooms });
+    } catch (e) {
+        res.status(500).json({ message: "Error fetching rooms" });
+    }
+})
+
+// only the room's admin may delete it; its chats (shapes) go first because
+// Chat.roomId is a foreign key without onDelete: Cascade
+app.delete("/room/:roomId", middleware, async (req, res) => {
+    const userId = req.userId;
+    const roomId = Number(req.params.roomId);
+    if (!userId) {
+        res.status(400).json({ 
+            message: "User ID is missing" 
+        });
+        return;
+    }
+    if (!Number.isInteger(roomId)) {
+        res.status(400).json({ 
+            message: "Invalid room id" 
+        });
+        return;
+    }
+    try {
+        const room = await prismaClient.room.findUnique({ where: { id: roomId } });
+        if (!room) {
+            res.status(404).json({ 
+                message: "Room not found" 
+            });
+            return;
+        }
+        if (room.adminId !== userId) {
+            res.status(403).json({ 
+                message: "Only the room's creator can delete it" 
+            });
+            return;
+        }
+        await prismaClient.$transaction([
+            prismaClient.chat.deleteMany({ where: { roomId } }),
+            prismaClient.room.delete({ where: { id: roomId } }),
+        ]);
+        res.json({ ok: true });
+    } catch (e) {
+        res.status(500).json({ message: "Error deleting room" });
+    }
+})
+
 app.get("/chats/:roomId", async(req, res) => {
     //db call
     try {

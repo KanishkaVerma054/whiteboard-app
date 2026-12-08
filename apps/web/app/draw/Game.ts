@@ -276,6 +276,9 @@ export class Game {
   // Delete/Backspace removes the selected shape (and broadcasts the delete); Escape clears the selection.
   keyDownHandler = (e: KeyboardEvent) => {
     if (this.enableTextArea) return;
+    // typing in a UI field (e.g. the rooms sidebar's name input) must not delete the selected shape
+    const target = e.target as HTMLElement | null;
+    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
     if (this.selectedTool !== "select" || this.selectedShapeIndex === null)
       return;
 

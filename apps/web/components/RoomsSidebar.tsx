@@ -1,0 +1,216 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import axios from "axios";
+import { Check, Plus, Share2, Trash2, X } from "lucide-react";
+import { clearToken, getToken } from "@/lib/auth";
+import { createRoom, deleteRoom, errorMessage, listRooms, RoomItem } from "@/lib/rooms";
+
+export const RoomsSidebar = ({
+  activeRoomId,
+  onClose,
+}: {
+  activeRoomId?: string;
+  onClose?: () => void;
+}) => {
+  const router = useRouter();
+  const [rooms, setRooms] = useState<RoomItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [showInput, setShowInput] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [copiedId, setCopiedId] = useState<number | null>(null);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // a 403 means the stored token is invalid/expired — send the user back to sign in
+  const handleAuthError = useCallback(
+    (e: unknown) => {
+      if (axios.isAxiosError(e) && e.response?.status === 403 && e.response.data?.message === "unauthorized") {
+        clearToken();
+        router.push("/signin?callbackUrl=/dashboard");
+        return true;
+      }
+      return false;
+    },
+    [router]
+  );
+
+  const load = useCallback(async () => {
+    const token = getToken();
+    if (!token) return;
+    try {
+      setRooms(await listRooms(token));
+    } catch (e) {
+      if (!handleAuthError(e)) setError(errorMessage(e, "Could not load rooms"));
+    } finally {
+      setLoading(false);
+    }
+  }, [handleAuthError]);
+
+  useEffect(() => {
+    load();
+    return () => {
+      if (copiedTimer.current) clearTimeout(copiedTimer.current);
+    };
+  }, [load]);
+
+  const handleCreate = async () => {
+    const token = getToken();
+    const name = newName.trim();
+    if (!token || !name || creating) return;
+    setCreating(true);
+    setError(null);
+    try {
+      const roomId = await createRoom(token, name);
+      setNewName("");
+      setShowInput(false);
+      await load();
+      onClose?.();
+      router.push(`/canvas/${roomId}`);
+    } catch (e) {
+      if (!handleAuthError(e)) setError(errorMessage(e, "Could not create room"));
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleShare = async (e: React.MouseEvent, room: RoomItem) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const url = `${window.location.origin}/canvas/${room.id}`;
+    try {
+      // navigator.clipboard only exists on https / localhost
+      if (!navigator.clipboard) throw new Error("no clipboard");
+      await navigator.clipboard.writeText(url);
+      setCopiedId(room.id);
+      if (copiedTimer.current) clearTimeout(copiedTimer.current);
+      copiedTimer.current = setTimeout(() => setCopiedId(null), 2000);
+    } catch {
+      window.prompt("Copy this link to share the room", url);
+    }
+  };
+
+  const handleDelete = async (e: React.MouseEvent, room: RoomItem) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!window.confirm(`Delete "${room.slug}"? This erases all its drawings.`)) return;
+    const token = getToken();
+    if (!token) return;
+    setError(null);
+    try {
+      await deleteRoom(token, room.id);
+      setRooms((prev) => prev.filter((r) => r.id !== room.id));
+      if (String(room.id) === activeRoomId) {
+        onClose?.();
+        router.push("/dashboard");
+      }
+    } catch (e) {
+      if (!handleAuthError(e)) setError(errorMessage(e, "Could not delete room"));
+    }
+  };
+
+  const today = new Date().toDateString();
+  const groups = [
+    { label: "Today", items: rooms.filter((r) => new Date(r.createdAt).toDateString() === today) },
+    { label: "Older", items: rooms.filter((r) => new Date(r.createdAt).toDateString() !== today) },
+  ];
+
+  return (
+    <aside className="w-72 h-full bg-neutral-900 text-white border-r border-neutral-800 flex flex-col p-3 select-none">
+      <div className="flex items-center justify-between px-2 py-2">
+        <Link href="/dashboard" className="text-lg font-bold" onClick={onClose}>
+          My rooms
+        </Link>
+        <div className="flex items-center gap-1">
+          <button
+            title="New room"
+            className="rounded-md p-1.5 hover:bg-neutral-800"
+            onClick={() => {
+              setShowInput((s) => !s);
+              setError(null);
+            }}
+          >
+            <Plus className="h-5 w-5" />
+          </button>
+          {onClose && (
+            <button title="Close" className="rounded-md p-1.5 hover:bg-neutral-800" onClick={onClose}>
+              <X className="h-5 w-5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {showInput && (
+        <div className="px-2 py-2">
+          <input
+            autoFocus
+            type="text"
+            placeholder="Room name (3–20 chars)"
+            value={newName}
+            disabled={creating}
+            onChange={(e) => setNewName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") handleCreate();
+              if (e.key === "Escape") setShowInput(false);
+            }}
+            className="w-full rounded-md bg-neutral-800 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-indigo-500"
+          />
+        </div>
+      )}
+
+      {error && <div className="px-2 py-1 text-sm text-red-400">{error}</div>}
+
+      <div className="my-2 border-t border-neutral-800" />
+
+      <div className="flex-1 overflow-y-auto">
+        {loading && <div className="px-3 py-2 text-sm text-neutral-500">Loading…</div>}
+        {!loading && rooms.length === 0 && (
+          <div className="px-3 py-2 text-sm text-neutral-500">No rooms yet. Click + to create one.</div>
+        )}
+        {groups.map(
+          (g) =>
+            g.items.length > 0 && (
+              <div key={g.label} className="mb-4">
+                <div className="px-3 py-2 text-sm text-neutral-400">{g.label}</div>
+                {g.items.map((room) => (
+                  <div
+                    key={room.id}
+                    className={`group flex items-center rounded-lg text-sm font-medium hover:bg-neutral-800 ${
+                      String(room.id) === activeRoomId ? "bg-neutral-800" : ""
+                    }`}
+                  >
+                    <Link href={`/canvas/${room.id}`} onClick={onClose} className="flex-1 truncate px-3 py-2">
+                      {room.slug}
+                    </Link>
+                    <span className="flex items-center gap-1 pr-2 opacity-0 group-hover:opacity-100">
+                      <button
+                        title="Copy share link"
+                        className="rounded p-1 hover:bg-neutral-700"
+                        onClick={(e) => handleShare(e, room)}
+                      >
+                        {copiedId === room.id ? (
+                          <Check className="h-4 w-4 text-green-400" />
+                        ) : (
+                          <Share2 className="h-4 w-4" />
+                        )}
+                      </button>
+                      <button
+                        title="Delete room"
+                        className="rounded p-1 hover:bg-neutral-700 hover:text-red-400"
+                        onClick={(e) => handleDelete(e, room)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )
+        )}
+      </div>
+    </aside>
+  );
+};
