@@ -1,10 +1,12 @@
 import { Tool } from "@/components/Toolbar";
 import { toShape } from "./http";
 import {
+  BG_FILLS,
   CANVAS_STORAGE_KEY,
   DEFAULT_BG_FILL,
   DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_SIZE,
+  DEFAULT_SLOPPINESS,
   DEFAULT_STROKE_COLOUR,
   DEFAULT_STROKE_EDGE,
   DEFAULT_STROKE_STYLE,
@@ -24,6 +26,8 @@ import {
   ROTATE_HANDLE_OFFSET,
   SELECTION_COLOR,
   SELECTION_PADDING,
+  Sloppiness,
+  SLOPPINESS_ROUGHNESS,
   STANDALONE_ROOM_ID,
   StoredShapeRow,
   StrokeEdge,
@@ -35,6 +39,9 @@ import { SelectionLogic, type HandleName } from "./SelectionLogic";
 import { EraserLogic } from "./EraserLogic";
 import { WS_URL } from "@/config";
 import { MessageQueue } from "./MessageQueue";
+import rough from "roughjs";
+import { RoughCanvas } from "roughjs/bin/canvas";
+import { Options } from "roughjs/bin/core";
 
 // const HANDLE_SCREEN_SIZE = 8; // px, kept constant on screen regardless of zoom
 // const HIT_TEST_PADDING = 6; // px, generous click target for thin shapes like line/arrow
@@ -53,6 +60,8 @@ export type Shape = { id: string; rotation: number; strokeColour: string } & (
       strokeStyle: StrokeStyle;
       strokeEdge: StrokeEdge;
       bgFill: string;
+      sloppiness: Sloppiness;
+      seed: number;
     }
   | {
       type: "circle";
@@ -64,6 +73,8 @@ export type Shape = { id: string; rotation: number; strokeColour: string } & (
       strokeStyle: StrokeStyle;
       bgFill: string;
       strokeEdge: StrokeEdge;
+      sloppiness: Sloppiness;
+      seed: number;
     }
   | {
       type: "pencil";
@@ -83,6 +94,8 @@ export type Shape = { id: string; rotation: number; strokeColour: string } & (
       endY: number;
       strokeWidth: number;
       strokeStyle: StrokeStyle;
+      sloppiness: Sloppiness;
+      seed: number;
     }
   | {
       type: "triangle";
@@ -93,6 +106,8 @@ export type Shape = { id: string; rotation: number; strokeColour: string } & (
       strokeStyle: StrokeStyle;
       bgFill: string;
       strokeEdge: StrokeEdge;
+      sloppiness: Sloppiness;
+      seed: number;
     }
   | {
       type: "diamond";
@@ -104,6 +119,8 @@ export type Shape = { id: string; rotation: number; strokeColour: string } & (
       strokeStyle: StrokeStyle;
       bgFill: string;
       strokeEdge: StrokeEdge;
+      sloppiness: Sloppiness;
+      seed: number;
     }
   | {
       type: "arrow";
@@ -113,6 +130,8 @@ export type Shape = { id: string; rotation: number; strokeColour: string } & (
       toY: number;
       strokeWidth: number;
       strokeStyle: StrokeStyle;
+      sloppiness: Sloppiness;
+      seed: number;
     }
   | {
       type: "text";
@@ -140,6 +159,22 @@ const KNOWN_SHAPE_TYPES = new Set<Shape["type"]>([
 
 export type TextShape = Extract<Shape, { type: "text" }>;
 
+export type RoughShape = Extract<
+  Shape,
+  { type: "rect" | "circle" | "line" | "triangle" | "diamond" | "arrow" }
+>;
+const ROUGH_TYPES = new Set<Shape["type"]>([
+  "rect",
+  "circle",
+  "line",
+  "triangle",
+  "diamond",
+  "arrow",
+]);
+
+function isRoughShape(s: Shape): s is RoughShape {
+  return ROUGH_TYPES.has(s.type);
+}
 // Guards against legacy/malformed rows from the backend (e.g. an old, since-removed tool's
 // leftover data) or a garbage message from another client — anything not a currently-known shape.
 function isKnownShape(shape: unknown): shape is Shape {
@@ -212,6 +247,10 @@ export class Game {
   private onConnectionChange?: (isConnected: boolean) => void;
   private onAuthError?: () => void;
 
+  private roughCanvas: RoughCanvas;
+  private currentSloppiness: Sloppiness = DEFAULT_SLOPPINESS;
+  private previewSeed: number = rough.newSeed();
+
   constructor(
     canvas: HTMLCanvasElement,
     roomId: string | null,
@@ -223,6 +262,7 @@ export class Game {
   ) {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d")!;
+    this.roughCanvas = rough.canvas(canvas);
     this.existingShapes = [];
     this.clicked = false;
     this.onScaleChangeCallback = onScaleChangeCallback;
@@ -278,7 +318,13 @@ export class Game {
     if (this.enableTextArea) return;
     // typing in a UI field (e.g. the rooms sidebar's name input) must not delete the selected shape
     const target = e.target as HTMLElement | null;
-    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+    if (
+      target &&
+      (target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.isContentEditable)
+    )
+      return;
     if (this.selectedTool !== "select" || this.selectedShapeIndex === null)
       return;
 
@@ -416,7 +462,7 @@ export class Game {
   }
 
   clearAllShapes() {
-    if(!this.isStandalone) return;
+    if (!this.isStandalone) return;
     this.existingShapes = [];
     this.selectedShapeIndex = null;
     this.activeHandle = null;
@@ -460,6 +506,13 @@ export class Game {
             ? [strokeWidth, strokeWidth * 2]
             : []
       );
+      // non-null only for a sketchy (artist/cartoonist) rough-capable shape; architect keeps the
+      // native canvas path below exactly as before
+      const rough =
+        isRoughShape(shape) &&
+        (shape.sloppiness ?? DEFAULT_SLOPPINESS) !== "architect"
+          ? this.getRoughOptions(shape, box)
+          : null;
       // Drawing logic of each shape type
       if (shape.type === "rect") {
         // this.ctx.strokeStyle = "rgba(255, 255, 255)";
@@ -472,33 +525,71 @@ export class Game {
         if (edge === "round") {
           radius = Math.min(Math.max(w, h) / 20, w / 2, h / 2);
         }
-        this.ctx.beginPath();
-        this.ctx.roundRect(x, y, w, h, radius);
-        this.ctx.fillStyle = shape.bgFill ?? DEFAULT_BG_FILL;
-        this.ctx.fill();
-        this.ctx.stroke();
+        if (rough) {
+          if (radius > 0) {
+            const corners = [
+              { x, y },
+              { x: x + w, y },
+              { x: x + w, y: y + h },
+              { x, y: y + h },
+            ];
+            this.roughCanvas.path(
+              this.roundedPolygonSvgPath(corners, radius),
+              rough
+            );
+          } else {
+            this.roughCanvas.rectangle(x, y, w, h, rough);
+          }
+        } else {
+          this.ctx.beginPath();
+          this.ctx.roundRect(x, y, w, h, radius);
+          this.ctx.fillStyle = shape.bgFill ?? DEFAULT_BG_FILL;
+          this.ctx.fill();
+          this.ctx.stroke();
+        }
         // this.ctx.fillRect(shape.x, shape.y, shape.width, shape.height);
         // this.ctx.strokeRect(shape.x, shape.y, shape.width, shape.height);
       } else if (shape.type === "circle") {
-        this.ctx.beginPath();
-        this.ctx.ellipse(
-          shape.x,
-          shape.y,
-          shape.radiusX,
-          shape.radiusY,
-          0, // here 0 is the rotation of the ellipse
-          0, // here 0 is the rotation of the ellipse
-          Math.PI * 2
-        );
-        this.ctx.fillStyle = shape.bgFill ?? DEFAULT_BG_FILL;
-        this.ctx.fill();
-        this.ctx.closePath();
-        this.ctx.stroke();
+        if (rough) {
+          // roughjs takes the full width/height, not radii
+          this.roughCanvas.ellipse(
+            shape.x,
+            shape.y,
+            Math.abs(shape.radiusX) * 2,
+            Math.abs(shape.radiusY) * 2,
+            rough
+          );
+        } else {
+          this.ctx.beginPath();
+          this.ctx.ellipse(
+            shape.x,
+            shape.y,
+            shape.radiusX,
+            shape.radiusY,
+            0, // here 0 is the rotation of the ellipse
+            0, // here 0 is the rotation of the ellipse
+            Math.PI * 2
+          );
+          this.ctx.fillStyle = shape.bgFill ?? DEFAULT_BG_FILL;
+          this.ctx.fill();
+          this.ctx.closePath();
+          this.ctx.stroke();
+        }
       } else if (shape.type === "line") {
-        this.ctx.beginPath();
-        this.ctx.moveTo(shape.startX, shape.startY);
-        this.ctx.lineTo(shape.endX, shape.endY);
-        this.ctx.stroke();
+        if (rough) {
+          this.roughCanvas.line(
+            shape.startX,
+            shape.startY,
+            shape.endX,
+            shape.endY,
+            rough
+          );
+        } else {
+          this.ctx.beginPath();
+          this.ctx.moveTo(shape.startX, shape.startY);
+          this.ctx.lineTo(shape.endX, shape.endY);
+          this.ctx.stroke();
+        }
       } else if (shape.type === "triangle") {
         const height = (shape.side * Math.sqrt(3)) / 2;
         const vertices = [
@@ -512,18 +603,22 @@ export class Game {
           radius = Math.max(0, Math.min(shape.side / 20, height / 2));
         }
 
-        this.ctx.beginPath();
-        this.tracePolygonPath(vertices, radius);
-        // const height = (shape.side * Math.sqrt(3)) / 2;
-        // this.ctx.moveTo(shape.x + shape.side / 2, shape.y);
-        // this.ctx.lineTo(shape.x, shape.y + height);
-        // this.ctx.lineTo(shape.x + shape.side, shape.y + height);
+        if (rough) {
+          this.drawRoughPolygon(vertices, radius, rough);
+        } else {
+          this.ctx.beginPath();
+          this.tracePolygonPath(vertices, radius);
+          // const height = (shape.side * Math.sqrt(3)) / 2;
+          // this.ctx.moveTo(shape.x + shape.side / 2, shape.y);
+          // this.ctx.lineTo(shape.x, shape.y + height);
+          // this.ctx.lineTo(shape.x + shape.side, shape.y + height);
 
-        this.ctx.fillStyle = shape.bgFill ?? DEFAULT_BG_FILL;
-        this.ctx.fill();
+          this.ctx.fillStyle = shape.bgFill ?? DEFAULT_BG_FILL;
+          this.ctx.fill();
 
-        // this.ctx.closePath();
-        this.ctx.stroke();
+          // this.ctx.closePath();
+          this.ctx.stroke();
+        }
       } else if (shape.type === "pencil" && Array.isArray(shape.points)) {
         if (shape.points && shape.points.length > 1) {
           this.ctx.beginPath();
@@ -558,9 +653,23 @@ export class Game {
             )
           );
         }
-        this.DiamondShape(shape.x, shape.y, shape.width, shape.height, radius);
+        if (rough) {
+          this.drawRoughPolygon(
+            this.diamondVertices(shape.x, shape.y, shape.width, shape.height),
+            radius,
+            rough
+          );
+        } else {
+          this.DiamondShape(
+            shape.x,
+            shape.y,
+            shape.width,
+            shape.height,
+            radius
+          );
+        }
       } else if (shape.type === "arrow") {
-        this.ArrowShape(shape.x, shape.y, shape.toX, shape.toY);
+        this.ArrowShape(shape.x, shape.y, shape.toX, shape.toY, rough ?? undefined);
       } else if (shape.type === "text") {
         const family = shape.fontFamily ?? DEFAULT_FONT_FAMILY;
         const align = shape.textAlign ?? DEFAULT_TEXT_ALIGN;
@@ -591,6 +700,7 @@ export class Game {
   mouseDownHandler = (e: MouseEvent) => {
     const { x, y } = this.transformScreenToWorld(e.clientX, e.clientY);
     this.clicked = true;
+    this.previewSeed = rough.newSeed(); // a fresh wobble per drag, reused by the shape created on mouseup
 
     // this.startX = e.clientX;
     // this.startY = e.clientY;
@@ -723,6 +833,8 @@ export class Game {
         bgFill: this.currentBgFill,
         strokeEdge: this.currentStrokeEdge,
         type: "rect",
+        sloppiness: this.currentSloppiness,
+        seed: this.previewSeed, // same seed as the preview, so the wobble doesn't jump on release
         x: this.startX,
         y: this.startY,
         height,
@@ -743,6 +855,8 @@ export class Game {
         strokeEdge: this.currentStrokeEdge,
         bgFill: this.currentBgFill,
         type: "circle",
+        sloppiness: this.currentSloppiness,
+        seed: this.previewSeed, // same seed as the preview, so the wobble doesn't jump on release
         x: this.startX + dx / 2,
         y: this.startY + dy / 2,
         radiusX: calradiusX,
@@ -756,6 +870,8 @@ export class Game {
         strokeWidth: this.currentStrokeWidth,
         strokeStyle: this.currentStrokeStyle,
         type: "line",
+        sloppiness: this.currentSloppiness,
+        seed: this.previewSeed, // same seed as the preview, so the wobble doesn't jump on release
         startX: this.startX,
         startY: this.startY,
         endX,
@@ -775,6 +891,8 @@ export class Game {
         bgFill: this.currentBgFill,
         strokeEdge: this.currentStrokeEdge,
         type: "triangle",
+        sloppiness: this.currentSloppiness,
+        seed: this.previewSeed, // same seed as the preview, so the wobble doesn't jump on release
         x: triX,
         y: triY,
         side: triSide,
@@ -813,6 +931,8 @@ export class Game {
         bgFill: this.currentBgFill,
         strokeEdge: this.currentStrokeEdge,
         type: "diamond",
+        sloppiness: this.currentSloppiness,
+        seed: this.previewSeed, // same seed as the preview, so the wobble doesn't jump on release
         x: cx,
         y: cy,
         width: width,
@@ -826,6 +946,8 @@ export class Game {
         strokeWidth: this.currentStrokeWidth,
         strokeStyle: this.currentStrokeStyle,
         type: "arrow",
+        sloppiness: this.currentSloppiness,
+        seed: this.previewSeed, // same seed as the preview, so the wobble doesn't jump on release
         x: this.startX,
         y: this.startY,
         toX: endX,
@@ -848,6 +970,20 @@ export class Game {
       roomId: this.roomId,
     });
   };
+
+  // Common fields of a temporary shape the live preview hands to drawShape in sketchy mode,
+  // so the preview draws through the exact same rough code (and seed) as the final shape
+  private previewBase() {
+    return {
+      id: "__preview__",
+      rotation: 0,
+      strokeColour: this.currentStrokeColour,
+      strokeWidth: this.currentStrokeWidth,
+      strokeStyle: this.currentStrokeStyle,
+      sloppiness: this.currentSloppiness,
+      seed: this.previewSeed,
+    };
+  }
 
   // mouseMoveHandler: While user drag the mouse it shows live preview of the shape.
   mouseMoveHandler = (e: MouseEvent) => {
@@ -886,10 +1022,23 @@ export class Game {
         if (this.currentStrokeEdge === "round") {
           radius = Math.min(Math.max(w, h) / 20, w / 2, h / 2);
         }
-        this.ctx.beginPath();
-        this.ctx.roundRect(x, y, w, h, radius);
-        this.ctx.fill();
-        this.ctx.stroke();
+        if (this.currentSloppiness !== "architect") {
+          this.drawShape({
+            ...this.previewBase(),
+            type: "rect",
+            x,
+            y,
+            width: w,
+            height: h,
+            bgFill: this.currentBgFill,
+            strokeEdge: this.currentStrokeEdge,
+          });
+        } else {
+          this.ctx.beginPath();
+          this.ctx.roundRect(x, y, w, h, radius);
+          this.ctx.fill();
+          this.ctx.stroke();
+        }
       } else if (selectedTool === "circle") {
         // const radius = Math.max(width, height) / 2;
         // const centerX = this.startX + radius;
@@ -901,25 +1050,49 @@ export class Game {
         const x = this.startX + dx / 2;
         const y = this.startY + dy / 2;
 
-        this.ctx.beginPath();
-        // this.ctx.ellipse(centerX, centerY, Math.abs(radius), 0, Math.PI * 2);
-        this.ctx.ellipse(
-          x,
-          y,
-          Math.abs(radiusX),
-          Math.abs(radiusY),
-          0,
-          0,
-          Math.PI * 2
-        );
-        this.ctx.fill();
-        this.ctx.closePath();
-        this.ctx.stroke();
+        if (this.currentSloppiness !== "architect") {
+          this.drawShape({
+            ...this.previewBase(),
+            type: "circle",
+            x,
+            y,
+            radiusX,
+            radiusY,
+            bgFill: this.currentBgFill,
+            strokeEdge: this.currentStrokeEdge,
+          });
+        } else {
+          this.ctx.beginPath();
+          // this.ctx.ellipse(centerX, centerY, Math.abs(radius), 0, Math.PI * 2);
+          this.ctx.ellipse(
+            x,
+            y,
+            Math.abs(radiusX),
+            Math.abs(radiusY),
+            0,
+            0,
+            Math.PI * 2
+          );
+          this.ctx.fill();
+          this.ctx.closePath();
+          this.ctx.stroke();
+        }
       } else if (selectedTool === "line") {
-        this.ctx.beginPath();
-        this.ctx.moveTo(this.startX, this.startY);
-        this.ctx.lineTo(curX, curY);
-        this.ctx.stroke();
+        if (this.currentSloppiness !== "architect") {
+          this.drawShape({
+            ...this.previewBase(),
+            type: "line",
+            startX: this.startX,
+            startY: this.startY,
+            endX: curX,
+            endY: curY,
+          });
+        } else {
+          this.ctx.beginPath();
+          this.ctx.moveTo(this.startX, this.startY);
+          this.ctx.lineTo(curX, curY);
+          this.ctx.stroke();
+        }
       } else if (selectedTool === "triangle") {
         // this.ctx.beginPath();
 
@@ -945,10 +1118,22 @@ export class Game {
         if (this.currentStrokeEdge === "round") {
           radius = Math.max(0, Math.min(side / 20, triangleHeight / 2));
         }
-        this.ctx.beginPath();
-        this.tracePolygonPath(vertices, radius);
-        this.ctx.fill();
-        this.ctx.stroke();
+        if (this.currentSloppiness !== "architect") {
+          this.drawShape({
+            ...this.previewBase(),
+            type: "triangle",
+            x: triX,
+            y: triY,
+            side,
+            bgFill: this.currentBgFill,
+            strokeEdge: this.currentStrokeEdge,
+          });
+        } else {
+          this.ctx.beginPath();
+          this.tracePolygonPath(vertices, radius);
+          this.ctx.fill();
+          this.ctx.stroke();
+        }
       } else if (selectedTool === "pencil") {
         this.currentPencilStroke.push({ x: curX, y: curY });
         this.ctx.beginPath();
@@ -990,9 +1175,33 @@ export class Game {
             Math.min(sideLength * 0.08, Math.min(width, height) * 0.15)
           );
         }
-        this.DiamondShape(cx, cy, width, height, radius);
+        if (this.currentSloppiness !== "architect") {
+          this.drawShape({
+            ...this.previewBase(),
+            type: "diamond",
+            x: cx,
+            y: cy,
+            width,
+            height,
+            bgFill: this.currentBgFill,
+            strokeEdge: this.currentStrokeEdge,
+          });
+        } else {
+          this.DiamondShape(cx, cy, width, height, radius);
+        }
       } else if (selectedTool === "arrow") {
-        this.ArrowShape(this.startX, this.startY, curX, curY);
+        if (this.currentSloppiness !== "architect") {
+          this.drawShape({
+            ...this.previewBase(),
+            type: "arrow",
+            x: this.startX,
+            y: this.startY,
+            toX: curX,
+            toY: curY,
+          });
+        } else {
+          this.ArrowShape(this.startX, this.startY, curX, curY);
+        }
       } else if (selectedTool === "select") {
         if (
           this.isRotating &&
@@ -1142,9 +1351,6 @@ export class Game {
     height: number,
     radius = 0
   ) {
-    const halfWidth = width / 2;
-    const halfHeight = height / 2;
-
     // const topX = centerX;
     // const topY = centerY - halfHeight;
 
@@ -1157,12 +1363,7 @@ export class Game {
     // const leftX = centerX - halfWidth;
     // const leftY = centerY;
 
-    const vertices = [
-      { x: centerX, y: centerY - halfHeight },
-      { x: centerX + halfWidth, y: centerY },
-      { x: centerX, y: centerY + halfHeight },
-      { x: centerX - halfWidth, y: centerY },
-    ];
+    const vertices = this.diamondVertices(centerX, centerY, width, height);
 
     this.ctx.beginPath();
     this.tracePolygonPath(vertices, radius);
@@ -1170,7 +1371,49 @@ export class Game {
     this.ctx.stroke();
   }
 
-  ArrowShape(fromX: number, fromY: number, toX: number, toY: number) {
+  // top, right, bottom, left around the centre — shared by the native and rough diamond paths
+  private diamondVertices(
+    centerX: number,
+    centerY: number,
+    width: number,
+    height: number
+  ) {
+    const halfWidth = width / 2;
+    const halfHeight = height / 2;
+    return [
+      { x: centerX, y: centerY - halfHeight },
+      { x: centerX + halfWidth, y: centerY },
+      { x: centerX, y: centerY + halfHeight },
+      { x: centerX - halfWidth, y: centerY },
+    ];
+  }
+
+  // sketchy triangle/diamond: Q-curve path when rounded, plain rough polygon when sharp
+  private drawRoughPolygon(
+    vertices: { x: number; y: number }[],
+    radius: number,
+    options: Options
+  ) {
+    if (radius > 0) {
+      this.roughCanvas.path(
+        this.roundedPolygonSvgPath(vertices, radius),
+        options
+      );
+    } else {
+      this.roughCanvas.polygon(
+        vertices.map((v) => [v.x, v.y] as [number, number]),
+        options
+      );
+    }
+  }
+
+  ArrowShape(
+    fromX: number,
+    fromY: number,
+    toX: number,
+    toY: number,
+    roughOpts?: Options
+  ) {
     var arrowHeadAngle = Math.atan2(toY - fromY, toX - fromX);
     var ARROW_HEAD_LENGTH = 10;
 
@@ -1180,6 +1423,13 @@ export class Game {
     const arrowY1 = toY - arrowLength * Math.sin(arrowHeadAngle - Math.PI / 6);
     const arrowX2 = toX - arrowLength * Math.cos(arrowHeadAngle + Math.PI / 6);
     const arrowY2 = toY - arrowLength * Math.sin(arrowHeadAngle + Math.PI / 6);
+
+    if (roughOpts) {
+      this.roughCanvas.line(fromX, fromY, toX, toY, roughOpts);
+      this.roughCanvas.line(toX, toY, arrowX1, arrowY1, roughOpts);
+      this.roughCanvas.line(toX, toY, arrowX2, arrowY2, roughOpts);
+      return;
+    }
 
     this.ctx.beginPath();
     this.ctx.moveTo(fromX, fromY);
@@ -1375,11 +1625,11 @@ export class Game {
 
   //---------------------window resizing------------------------
   resizeHandler = () => {
-    if(this.destroyed) return;
+    if (this.destroyed) return;
     this.canvas.width = window.innerWidth;
     this.canvas.height = window.innerHeight;
     this.clearCanvas();
-  }
+  };
 
   //-------------------------------TextBox------------------------------
 
@@ -1586,13 +1836,13 @@ export class Game {
       };
     } else if (this.selectedShapeIndex !== null) {
       const s = this.existingShapes[this.selectedShapeIndex];
-      const hasBg =
-        s.type === "rect" ||
-        s.type === "circle" ||
-        s.type === "triangle" ||
-        s.type === "diamond" ||
-        s.type === "pencil";
       if (s) {
+        const hasBg =
+          s.type === "rect" ||
+          s.type === "circle" ||
+          s.type === "triangle" ||
+          s.type === "diamond" ||
+          s.type === "pencil";
         state = {
           strokeColor: s.strokeColour ?? DEFAULT_STROKE_COLOUR,
           strokeWidth:
@@ -1608,6 +1858,9 @@ export class Game {
             s.type === "rect" || s.type === "triangle" || s.type === "diamond"
               ? (s.strokeEdge ?? DEFAULT_STROKE_EDGE)
               : undefined,
+          sloppiness: isRoughShape(s)
+            ? (s.sloppiness ?? DEFAULT_SLOPPINESS)
+            : undefined,
           text:
             s.type === "text"
               ? {
@@ -1821,6 +2074,28 @@ export class Game {
     this.clearCanvas();
   }
 
+  //-------------------------Sloppiness----------------------------
+  setSloppiness(sloppiness: Sloppiness) {
+    this.currentSloppiness = sloppiness;
+    if (this.selectedShapeIndex !== null) {
+      const i = this.selectedShapeIndex;
+      const s = this.existingShapes[i];
+      if (s && isRoughShape(s)) {
+        // shapes created before this feature have no seed; give them one the first time
+        // they go sketchy, then keep it forever so their wobble never changes
+        const updated = { ...s, sloppiness, seed: s.seed || rough.newSeed() };
+        this.existingShapes[i] = updated;
+        this.send({
+          type: "shape_update",
+          shapeId: updated.id,
+          message: JSON.stringify({ shape: updated }),
+          roomId: this.roomId,
+        });
+      }
+    }
+    this.clearCanvas();
+  }
+
   //-----FOR Diamond Edge----------
   // cot(half the interior angle at `corner`) — arcTo's real tangent distance from a corner
   // along an adjacent edge is `radius * this factor`, NOT just `radius` (that only holds at
@@ -1845,29 +2120,64 @@ export class Game {
     return { factor: tanHalf > 0 ? 1 / tanHalf : 0, len1, len2 };
   }
 
+  // clamp so no corner's rounding reaches past the midpoint of either adjacent edge —
+  // without this, an acute corner (e.g. a wide diamond's left/right points) can demand a
+  // tangent distance longer than the edge itself
+  private clampPolygonRadius(
+    vertices: { x: number; y: number }[],
+    radius: number
+  ) {
+    const n = vertices.length;
+    if (radius <= 0 || n < 3) return Math.max(0, radius);
+    let safeRadius = radius;
+    for (let i = 0; i < n; i++) {
+      const { factor, len1, len2 } = this.cornerTangentFactor(
+        vertices[(i - 1 + n) % n],
+        vertices[i],
+        vertices[(i + 1) % n]
+      );
+      if (factor > 0) {
+        safeRadius = Math.min(safeRadius, Math.min(len1, len2) / 2 / factor);
+      }
+    }
+    return Math.max(0, safeRadius);
+  }
+
+  // Rough-mode counterpart of tracePolygonPath: roughjs can't use arcTo, so each corner becomes a
+  // Q curve (CollabyDraw's rect technique, generalized to N vertices). Pulls back `radius * factor`
+  // from each corner — the same tangent distance arcTo uses — so rounding size matches architect mode.
+  private roundedPolygonSvgPath(
+    vertices: { x: number; y: number }[],
+    radius: number
+  ): string {
+    const n = vertices.length;
+    const r = this.clampPolygonRadius(vertices, radius);
+    const parts: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const prev = vertices[(i - 1 + n) % n];
+      const cur = vertices[i];
+      const next = vertices[(i + 1) % n];
+      const { factor, len1, len2 } = this.cornerTangentFactor(prev, cur, next);
+      const d = r * factor;
+      const t1 = len1 === 0 ? 0 : d / len1;
+      const t2 = len2 === 0 ? 0 : d / len2;
+      const inX = cur.x + (prev.x - cur.x) * t1;
+      const inY = cur.y + (prev.y - cur.y) * t1;
+      const outX = cur.x + (next.x - cur.x) * t2;
+      const outY = cur.y + (next.y - cur.y) * t2;
+      parts.push(
+        `${i === 0 ? "M" : "L"} ${inX} ${inY} Q ${cur.x} ${cur.y} ${outX} ${outY}`
+      );
+    }
+    return parts.join(" ") + " Z";
+  }
+
   private tracePolygonPath(
     vertices: { x: number; y: number }[],
     radius: number
   ) {
     const n = vertices.length;
-
-    if (radius > 0 && n >= 3) {
-      // clamp so no corner's rounding reaches past the midpoint of either adjacent edge —
-      // without this, an acute corner (e.g. a wide diamond's left/right points) can demand a
-      // tangent distance longer than the edge itself
-      let safeRadius = radius;
-      for (let i = 0; i < n; i++) {
-        const { factor, len1, len2 } = this.cornerTangentFactor(
-          vertices[(i - 1 + n) % n],
-          vertices[i],
-          vertices[(i + 1) % n]
-        );
-        if (factor > 0) {
-          safeRadius = Math.min(safeRadius, Math.min(len1, len2) / 2 / factor);
-        }
-      }
-      radius = Math.max(0, safeRadius);
-    }
+    radius = this.clampPolygonRadius(vertices, radius);
 
     if (radius <= 0) {
       this.ctx.moveTo(vertices[0].x, vertices[0].y);
@@ -1898,6 +2208,43 @@ export class Game {
     this.ctx.closePath();
   }
 
+  private getRoughOptions(
+    shape: RoughShape,
+    box: { width: number; height: number }
+  ): Options {
+    const strokeWidth = shape.strokeWidth ?? DEFAULT_STROKE_WIDTH;
+    const strokeStyle = shape.strokeStyle ?? DEFAULT_STROKE_STYLE;
+    const sloppiness = shape.sloppiness ?? DEFAULT_SLOPPINESS;
+    const bg =
+      "bgFill" in shape ? (shape.bgFill ?? DEFAULT_BG_FILL) : undefined;
+
+    let roughness = SLOPPINESS_ROUGHNESS[sloppiness];
+    const maxSize = Math.max(box.width, box.height);
+    const minSize = Math.min(box.width, box.height);
+    const isLinear = shape.type === "line" || shape.type === "arrow";
+    if (!((minSize >= 20 && maxSize >= 50) || (isLinear && maxSize >= 50))) {
+      roughness = Math.min(roughness / (maxSize < 10 ? 3 : 2), 2.5);
+    }
+
+    return {
+      seed: shape.seed || 1, // never 0/undefined: roughjs treats that as "random every draw"
+      roughness,
+      stroke: shape.strokeColour ?? DEFAULT_STROKE_COLOUR, // roughjs defaults to #000, invisible on your black canvas
+      strokeWidth: strokeStyle !== "solid" ? strokeWidth + 0.5 : strokeWidth,
+      strokeLineDash:
+        strokeStyle === "dashed"
+          ? [strokeWidth * 8, strokeWidth * 2]
+          : strokeStyle === "dotted"
+            ? [strokeWidth, strokeWidth * 2]
+            : undefined, // same dash formula drawShape already uses
+      disableMultiStroke: strokeStyle !== "solid", // a double stroke makes dashes overlap
+      fill: bg && bg !== BG_FILLS[0] ? bg : undefined, // transparent → no fill pass at all
+      fillStyle: "solid", // IMPORTANT: roughjs defaults to "hachure" (Fill Style is still deferred)
+      preserveVertices: sloppiness !== "cartoonist",
+      ...(shape.type === "circle" ? { curveFitting: 1 } : {}),
+    };
+  }
+
   // private send(msg: OutgoingMessage) {
   //   if (this.socket?.readyState === WebSocket.OPEN) {
   //     this.socket.send(JSON.stringify(msg));
@@ -1908,9 +2255,9 @@ export class Game {
   //   }
   // }
   private send(msg: OutgoingMessage) {
-    if(this.isStandalone) {
+    if (this.isStandalone) {
       this.saveShapeToStorage();
-      return
+      return;
     }
     this.messageQueue.enqueue(msg);
     this.flushQueue();
@@ -1918,24 +2265,26 @@ export class Game {
 
   private saveShapeToStorage() {
     try {
-      localStorage.setItem(CANVAS_STORAGE_KEY, JSON.stringify(this.existingShapes));
+      localStorage.setItem(
+        CANVAS_STORAGE_KEY,
+        JSON.stringify(this.existingShapes)
+      );
     } catch (e) {
-      console.error("Error saving shapes to localStorage:", e)
+      console.error("Error saving shapes to localStorage:", e);
     }
   }
 
   private flushQueue() {
-    if(!this.isSynced) return;
+    if (!this.isSynced) return;
     this.messageQueue.flush((msg) => {
       if (this.socket?.readyState !== WebSocket.OPEN) return false;
-      this.socket.send(JSON.stringify(msg))
+      this.socket.send(JSON.stringify(msg));
       return true;
-    })
+    });
   }
 
   private connectWebSocket() {
-
-    if(this.isStandalone || !this.token) return;
+    if (this.isStandalone || !this.token) return;
     // Don't open a second socket if one is already connecting or open
     if (
       this.socket &&
@@ -2004,21 +2353,23 @@ export class Game {
           .map(toShape)
           .filter(isKnownShape);
         const shapes = this.applyPending(serverShapes);
-        
+
         const selectedId =
           this.selectedShapeIndex !== null
-          ? this.existingShapes[this.selectedShapeIndex]?.id ?? null
-          : null;
-        
+            ? (this.existingShapes[this.selectedShapeIndex]?.id ?? null)
+            : null;
+
         this.existingShapes = shapes;
 
-        const newIndex = selectedId ? shapes.findIndex((s) => s.id === selectedId) : -1;
+        const newIndex = selectedId
+          ? shapes.findIndex((s) => s.id === selectedId)
+          : -1;
         this.selectedShapeIndex = newIndex === -1 ? null : newIndex;
-        if(this.selectedShapeIndex === null) {
+        if (this.selectedShapeIndex === null) {
           this.activeHandle = null;
           this.isDraggingShape = false;
         }
-        
+
         this.eraserMarkedIds.clear();
         this.syncPanel();
         this.clearCanvas();
@@ -2033,7 +2384,7 @@ export class Game {
       this.onConnectionChange?.(false);
       if (this.destroyed) return;
 
-      if(e.code === 1008) {
+      if (e.code === 1008) {
         console.warn("WebSocket rejected: not authenticated");
         this.onAuthError?.();
         return;
@@ -2052,11 +2403,11 @@ export class Game {
   // Apply unsent queued changes on top of a shape list (safe to run more than once)
   private applyPending(shapes: Shape[]): Shape[] {
     const result = [...shapes];
-    for(const msg of this.messageQueue.getAll()) {
+    for (const msg of this.messageQueue.getAll()) {
       const index = result.findIndex((s) => s.id === msg.shapeId);
 
-      if(msg.type === "shape_delete") {
-        if(index !== -1) result.splice(index, 1);
+      if (msg.type === "shape_delete") {
+        if (index !== -1) result.splice(index, 1);
         continue;
       }
 
@@ -2066,9 +2417,9 @@ export class Game {
       } catch {
         continue;
       }
-      if(!isKnownShape(shape)) continue;
+      if (!isKnownShape(shape)) continue;
 
-      if(index !== -1) {
+      if (index !== -1) {
         result[index] = shape; // create or update of a shape already in the list
       } else if (msg.type === "chat") {
         result.push(shape); // new shape the server doesn't have yet

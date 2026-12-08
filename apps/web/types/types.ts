@@ -42,6 +42,11 @@ export const DEFAULT_BG_FILL = BG_FILLS[0];
 export type StrokeEdge = "sharp" | "round";
 export const DEFAULT_STROKE_EDGE: StrokeEdge = "sharp";
 
+//-------------Sloppiness-------------
+export type Sloppiness = "architect" | "artist" | "cartoonist";
+export const SLOPPINESS_ROUGHNESS: Record<Sloppiness, number> = {architect: 0, artist: 1, cartoonist: 2}
+export const DEFAULT_SLOPPINESS: Sloppiness = "architect"
+
 export type PanelState = {
     strokeColor: string;
     strokeWidth?: number;
@@ -49,6 +54,7 @@ export type PanelState = {
     bgFill?: string;
     strokeEdge?: StrokeEdge;
     text?: { fontFamily: FontFamily; fontSize: number; textAlign: TextAlign };
+    sloppiness?: Sloppiness;
 };
 
 export const LINE_THRESHOLD = 8;

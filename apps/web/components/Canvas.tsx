@@ -64,6 +64,7 @@ const Canvas = ({ roomId, token }: { roomId: string | null; token: string | null
         onStrokeStyleChange={(s) => game?.setStrokeStyle(s)}
         onBgFillChange={(c) => game?.setBgFill(c)}
         onStrokeEdgeChange={(e) => game?.setStrokeEdge(e)}
+        onSloppinessChange={(s) => game?.setSloppiness(s)}
       />
       <Toolbar selectedTool={selectedTool} setSelectedTool={setSelectedTool} />
       <ZoomControls

@@ -8,6 +8,7 @@ import {
   FontFamily,
   FontSizes,
   PanelState,
+  Sloppiness,
   STROKE_COLOURS,
   STROKE_WIDTHS,
   StrokeEdge,
@@ -23,6 +24,13 @@ const FONT_FAMILY_ICONS: Record<FontFamily, ReactNode> = {
   "hand-drawn": <Pencil className="w-4 h-4" />,
   sans: <CaseSensitive className="w-4 h-4" />,
   code: <CodeXml className="w-4 h-4" />,
+};
+
+// a line that gets wobblier per level — draws the effect itself instead of using an icon
+const SLOPPINESS_ICON_PATHS: Record<Sloppiness, string> = {
+  architect: "M2 10 L18 10",
+  artist: "M2 12 C6 8, 12 14, 18 9",
+  cartoonist: "M2 14 C4 4, 8 18, 11 9 S16 5, 18 12",
 };
 
 const TEXT_ALIGN_ICONS: Record<TextAlign, ReactNode> = {
@@ -42,6 +50,7 @@ export function PropertiesPanel({
   onStrokeStyleChange,
   onBgFillChange,
   onStrokeEdgeChange,
+  onSloppinessChange,
 }: {
   panel: PanelState | null;
   onFontFamilyChange: (f: FontFamily) => void;
@@ -52,6 +61,7 @@ export function PropertiesPanel({
   onStrokeStyleChange: (s: StrokeStyle) => void;
   onBgFillChange: (c: string) => void;
   onStrokeEdgeChange: (e: StrokeEdge) => void;
+  onSloppinessChange: (s: Sloppiness) => void;
 }) {
   if (!panel) return null;
   const text = panel.text;
@@ -158,6 +168,30 @@ export function PropertiesPanel({
                 }`}
               >
                 <div className="h-4 w-4 border-2 border-current" style={{ borderRadius: e === "round" ? 4 : 0 }} />
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      {panel.sloppiness !== undefined && (
+        <>
+          <span className="text-xs text-gray-400">Sloppiness</span>
+          <div className="flex gap-1.5">
+            {(["architect", "artist", "cartoonist"] as Sloppiness[]).map((s) => (
+              <button
+                key={s}
+                title={s}
+                onClick={() => onSloppinessChange(s)}
+                className={`flex h-8 w-8 items-center justify-center rounded-md border transition-colors ${
+                  panel.sloppiness === s
+                    ? "border-blue-400 bg-blue-500/20 text-blue-300"
+                    : "border-transparent bg-neutral-700 text-gray-200 hover:bg-neutral-600"
+                }`}
+              >
+                <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
+                  <path d={SLOPPINESS_ICON_PATHS[s]} />
+                </svg>
               </button>
             ))}
           </div>
