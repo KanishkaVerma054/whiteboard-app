@@ -43,12 +43,6 @@ import rough from "roughjs";
 import { RoughCanvas } from "roughjs/bin/canvas";
 import { Options } from "roughjs/bin/core";
 
-// const HANDLE_SCREEN_SIZE = 8; // px, kept constant on screen regardless of zoom
-// const HIT_TEST_PADDING = 6; // px, generous click target for thin shapes like line/arrow
-
-// `id` mirrors the owning Chat row's `shapeId` — how the backend finds this shape again to
-// persist a move/resize/delete. Every shape, old or new, is guaranteed to have one (see
-// getExistingShapes in http.ts and the backfill of legacy rows).
 export type Shape = { id: string; rotation: number; strokeColour: string } & (
   | {
       type: "rect";
@@ -197,7 +191,6 @@ export class Game {
   private panY: number = 0;
   private scale: number = 1;
   private onScaleChangeCallback: (scale: number) => void;
-  // private outputScale: number = 1
   private saveViewportTimeout: ReturnType<typeof setTimeout> | null = null; // // Holds the pending debounce timer's id, so a new pan/zoom event can cancel the previous scheduled save
   private isStandalone: boolean = false;
   // set once destroy() runs — guards against a torn-down instance (e.g. React Strict Mode's
@@ -410,9 +403,6 @@ export class Game {
   clearCanvas() {
     if (this.destroyed) return;
 
-    // Clears the entire canvas:
-    // this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-
     // panning and zooming using setTransform()
     this.ctx.setTransform(this.scale, 0, 0, this.scale, this.panX, this.panY);
     this.ctx.clearRect(
@@ -515,7 +505,6 @@ export class Game {
           : null;
       // Drawing logic of each shape type
       if (shape.type === "rect") {
-        // this.ctx.strokeStyle = "rgba(255, 255, 255)";
         const edge = shape.strokeEdge ?? DEFAULT_STROKE_EDGE;
         const x = Math.min(shape.x, shape.x + shape.width);
         const y = Math.min(shape.y, shape.y + shape.height);
@@ -547,8 +536,6 @@ export class Game {
           this.ctx.fill();
           this.ctx.stroke();
         }
-        // this.ctx.fillRect(shape.x, shape.y, shape.width, shape.height);
-        // this.ctx.strokeRect(shape.x, shape.y, shape.width, shape.height);
       } else if (shape.type === "circle") {
         if (rough) {
           // roughjs takes the full width/height, not radii
@@ -608,15 +595,8 @@ export class Game {
         } else {
           this.ctx.beginPath();
           this.tracePolygonPath(vertices, radius);
-          // const height = (shape.side * Math.sqrt(3)) / 2;
-          // this.ctx.moveTo(shape.x + shape.side / 2, shape.y);
-          // this.ctx.lineTo(shape.x, shape.y + height);
-          // this.ctx.lineTo(shape.x + shape.side, shape.y + height);
-
           this.ctx.fillStyle = shape.bgFill ?? DEFAULT_BG_FILL;
           this.ctx.fill();
-
-          // this.ctx.closePath();
           this.ctx.stroke();
         }
       } else if (shape.type === "pencil" && Array.isArray(shape.points)) {
@@ -633,7 +613,6 @@ export class Game {
             this.ctx.fill();
           }
           this.ctx.stroke();
-          // this.ctx.closePath();
         }
       } else if (shape.type === "diamond") {
         this.ctx.fillStyle = shape.bgFill ?? DEFAULT_BG_FILL;
@@ -701,9 +680,6 @@ export class Game {
     const { x, y } = this.transformScreenToWorld(e.clientX, e.clientY);
     this.clicked = true;
     this.previewSeed = rough.newSeed(); // a fresh wobble per drag, reused by the shape created on mouseup
-
-    // this.startX = e.clientX;
-    // this.startY = e.clientY;
 
     this.startX = x;
     this.startY = y;
@@ -1012,8 +988,6 @@ export class Game {
       );
 
       if (selectedTool === "rect") {
-        // this.ctx.fillRect(this.startX, this.startY, width, height)
-        // this.ctx.strokeRect(this.startX, this.startY, width, height);
         const x = Math.min(this.startX, this.startX + width);
         const y = Math.min(this.startY, this.startY + height);
         const w = Math.abs(width);
@@ -1040,9 +1014,6 @@ export class Game {
           this.ctx.stroke();
         }
       } else if (selectedTool === "circle") {
-        // const radius = Math.max(width, height) / 2;
-        // const centerX = this.startX + radius;
-        // const centerY = this.startY + radius;
         const dx = curX - this.startX;
         const dy = curY - this.startY;
         const radiusX = Math.abs(dx / 2);
@@ -1063,7 +1034,6 @@ export class Game {
           });
         } else {
           this.ctx.beginPath();
-          // this.ctx.ellipse(centerX, centerY, Math.abs(radius), 0, Math.PI * 2);
           this.ctx.ellipse(
             x,
             y,
@@ -1094,17 +1064,6 @@ export class Game {
           this.ctx.stroke();
         }
       } else if (selectedTool === "triangle") {
-        // this.ctx.beginPath();
-
-        // const side = Math.max(Math.abs(width), Math.abs(height));
-        // const triangleHeight = (side * Math.sqrt(3)) / 2;
-
-        // this.ctx.moveTo(this.startX + side / 2, this.startY);
-        // this.ctx.lineTo(this.startX, this.startY + triangleHeight);
-        // this.ctx.lineTo(this.startX + side, this.startY + triangleHeight);
-        // this.ctx.fill();
-        // this.ctx.closePath();
-        // this.ctx.stroke();
         const side = Math.max(Math.abs(width), Math.abs(height));
         const triangleHeight = (side * Math.sqrt(3)) / 2;
         const triX = width < 0 ? this.startX - side : this.startX;
@@ -1145,18 +1104,7 @@ export class Game {
           this.ctx.lineTo(point.x, point.y);
         });
         this.ctx.stroke();
-        // this.ctx.closePath();
       } else if (selectedTool === "diamond") {
-        // const dx = curX - this.startX;
-        // const dy = curY - this.startY;
-
-        // // center point calculation
-        // const cx = this.startX + dx/2;
-        // const cy = this.startY + dy/2;
-
-        // const width = Math.abs(dx);
-        // const height = Math.abs(dy);
-        // this.DiamondShape(cx, cy, width, height);
         const dx = curX - this.startX;
         const dy = curY - this.startY;
         const cx = this.startX + dx / 2;
@@ -1351,18 +1299,6 @@ export class Game {
     height: number,
     radius = 0
   ) {
-    // const topX = centerX;
-    // const topY = centerY - halfHeight;
-
-    // const rightX = centerX + halfWidth;
-    // const rightY = centerY;
-
-    // const bottomX = centerX;
-    // const bottomY = centerY + halfHeight;
-
-    // const leftX = centerX - halfWidth;
-    // const leftY = centerY;
-
     const vertices = this.diamondVertices(centerX, centerY, width, height);
 
     this.ctx.beginPath();
@@ -1478,10 +1414,6 @@ export class Game {
   }
 
   onScaleChange(scale: number) {
-    // this.outputScale = scale;
-    // if (this.onScaleChangeCallback) {
-    //   this.onScaleChangeCallback(scale)
-    // }
     this.onScaleChangeCallback?.(scale);
   }
 
