@@ -9,6 +9,7 @@ const REDIS_URL = process.env.REDIS_URL ?? "redis://localhost:6379"
 
 export const CHANNELS = {
     broadcast: "whiteboard:broadcast",
+    control: "whiteboard:control",
 } as const
 
 export const redis = createClient({url: REDIS_URL});
