@@ -15,3 +15,10 @@ export const SigninSchema = z.object({
 export const CreateRoomSchema = z.object({
     name: z.string().min(3).max(20)
 })
+
+export const ImportShapeSchema = z.object({
+    shapes: z.array(z.object({
+        shapeId: z.string().min(1).max(100),
+        message: z.string().min(1).max(100_000)
+    })).max(5000)
+})

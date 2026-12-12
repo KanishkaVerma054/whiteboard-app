@@ -239,6 +239,11 @@ export class Game {
   private isConnected = false;
   private onConnectionChange?: (isConnected: boolean) => void;
   private onAuthError?: () => void;
+  // share id from the link's #room= part; sent with join_room so the ws-server can let a guest in
+  private shareId: string | null = null;
+  private onAccessLost?: (reason: "denied" | "revoked") => void;
+  // set once the server refuses or revokes access, so onclose doesn't keep reconnecting
+  private accessLost = false;
 
   private roughCanvas: RoughCanvas;
   private currentSloppiness: Sloppiness = DEFAULT_SLOPPINESS;
@@ -251,7 +256,9 @@ export class Game {
     onScaleChangeCallback: (scale: number) => void,
     onPanelChange?: (state: PanelState | null) => void,
     onConnectionChange?: (isConnected: boolean) => void,
-    onAuthError?: () => void
+    onAuthError?: () => void,
+    shareId?: string | null,
+    onAccessLost?: (reason: "denied" | "revoked") => void
   ) {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d")!;
@@ -262,6 +269,8 @@ export class Game {
     this.onPanelChange = onPanelChange;
     this.onConnectionChange = onConnectionChange;
     this.onAuthError = onAuthError;
+    this.shareId = shareId ?? null;
+    this.onAccessLost = onAccessLost;
     this.isStandalone = roomId === null;
     this.roomId = roomId ?? STANDALONE_ROOM_ID;
     this.token = token;
@@ -449,6 +458,11 @@ export class Game {
       this.drawSelectionOutline(this.existingShapes[this.selectedShapeIndex]);
     }
     this.syncPanel();
+  }
+
+  // copies of the current shapes, for moving the standalone drawing into a new room
+  getShapes(): Shape[] {
+    return this.existingShapes.map((s) => ({ ...s }));
   }
 
   clearAllShapes() {
@@ -2236,6 +2250,7 @@ export class Game {
         JSON.stringify({
           type: "join_room",
           roomId: this.roomId,
+          shareId: this.shareId,
         })
       );
     };
@@ -2308,6 +2323,18 @@ export class Game {
 
         this.isSynced = true;
         this.flushQueue();
+      } else if (
+        message.type === "access_denied" ||
+        message.type === "access_revoked"
+      ) {
+        // not allowed in (no/old link) or the owner stopped the session: unsent strokes are
+        // thrown away, the socket is closed for good, and React shows why
+        this.accessLost = true;
+        this.messageQueue.clear();
+        this.socket?.close();
+        this.onAccessLost?.(
+          message.type === "access_revoked" ? "revoked" : "denied"
+        );
       }
     };
     this.socket.onclose = (e) => {
@@ -2315,6 +2342,7 @@ export class Game {
       this.isSynced = false;
       this.onConnectionChange?.(false);
       if (this.destroyed) return;
+      if (this.accessLost) return; // reconnecting would only be refused again
 
       if (e.code === 1008) {
         console.warn("WebSocket rejected: not authenticated");

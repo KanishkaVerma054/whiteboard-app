@@ -29,6 +29,14 @@ export class MessageQueue {
         this.saveToStorage();
     }
 
+    // drop everything unsent, e.g. after losing access to the room — must never be sent later
+    clear() {
+        this.queue = [];
+        try {
+            localStorage.removeItem(this.storageKey);
+        } catch {}
+    }
+
     private saveToStorage() {
         try {
             localStorage.setItem(this.storageKey, JSON.stringify(this.queue));

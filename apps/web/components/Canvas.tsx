@@ -3,16 +3,39 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Game } from "@/app/draw/Game";
-import { PanelState, ZOOM_STEP } from "@/types/types";
-import { clearToken } from "@/lib/auth";
+import { Share2 } from "lucide-react";
+import axios from "axios";
+import { CANVAS_STORAGE_KEY, PanelState, ZOOM_STEP } from "@/types/types";
+import { clearToken, getToken } from "@/lib/auth";
+import {
+  createRoom,
+  deleteRoom,
+  getRoomInfo,
+  importShapes,
+  RoomInfo,
+  startSharing,
+  stopSharing,
+} from "@/lib/rooms";
+import { buildShareLink, setShareHash } from "@/lib/shareLink";
 import { EraserTrail } from "./EraserTrail";
 import { Toolbar, Tool } from "./Toolbar";
 import { PropertiesPanel } from "./PropertiesPanel";
 import { ZoomControls } from "./ZoomControls";
+import { ShareLinkDialog, SignInPrompt, StartSessionDialog } from "./ShareDialogs";
 
 const ERASER_CURSOR = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Ccircle cx='7' cy='7' r='5' fill='black' stroke='white'/%3E%3C/svg%3E") 8 8, auto`;
 
-const Canvas = ({ roomId, token }: { roomId: string | null; token: string | null }) => {
+const Canvas = ({
+  roomId,
+  token,
+  shareId,
+  onAccessLost,
+}: {
+  roomId: string | null;
+  token: string | null;
+  shareId?: string | null; // from the link's #room= part (guests)
+  onAccessLost?: (reason: "denied" | "revoked") => void;
+}) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [game, setGame] = useState<Game>();
   const [selectedTool, setSelectedTool] = useState<Tool>("select");
@@ -21,19 +44,140 @@ const Canvas = ({ roomId, token }: { roomId: string | null; token: string | null
   const[panel, setPanel] = useState<PanelState | null>(null);
   const router = useRouter();
 
+  // which share dialog is open, if any
+  const [dialog, setDialog] = useState<null | "signin" | "start" | "link">(null);
+  const [roomInfo, setRoomInfo] = useState<RoomInfo | null>(null);
+  // the room's current share id: from the link for guests, from /info for the owner
+  const [liveShareId, setLiveShareId] = useState<string | null>(shareId ?? null);
+
+  // kept in a ref so a new callback from the parent doesn't re-run the effect below
+  // (which would destroy the Game and reconnect)
+  const onAccessLostRef = useRef(onAccessLost);
+  useEffect(() => {
+    onAccessLostRef.current = onAccessLost;
+  }, [onAccessLost]);
+
   useEffect(() => {
     if (canvasRef.current) {
-      const g = new Game(canvasRef.current, roomId, token, setScale,  setPanel, setIsConnected, roomId ? () => {
-        clearToken();
-        router.push(`/signin?callbackUrl=${encodeURIComponent(`/canvas/${roomId}`)}`);
-      } : undefined);
+      const g = new Game(
+        canvasRef.current,
+        roomId,
+        token,
+        setScale,
+        setPanel,
+        setIsConnected,
+        roomId
+          ? () => {
+              clearToken();
+              // keep the #room= part, or a guest would come back without access
+              router.push(
+                `/signin?callbackUrl=${encodeURIComponent(window.location.pathname + window.location.hash)}`
+              );
+            }
+          : undefined,
+        shareId,
+        (reason) => onAccessLostRef.current?.(reason)
+      );
       setGame(g);
 
       return () => {
         g.destroy();
       };
     }
-  }, [canvasRef, roomId, token, router]);
+  }, [canvasRef, roomId, token, router, shareId]);
+
+  // Room mode: am I the owner, and is the room shared right now?
+  useEffect(() => {
+    if (!roomId || !token) return;
+    getRoomInfo(token, roomId)
+      .then((info) => {
+        setRoomInfo(info);
+        if (info.isOwner) {
+          setLiveShareId(info.shareId ?? null);
+          // show the live link, or clear a dead #room= from the address bar
+          setShareHash(info.shareId ?? null);
+        }
+      })
+      .catch((e) => {
+        if (
+          axios.isAxiosError(e) &&
+          e.response?.status === 403 &&
+          e.response.data?.message === "unauthorized"
+        ) {
+          clearToken();
+          router.push(
+            `/signin?callbackUrl=${encodeURIComponent(window.location.pathname + window.location.hash)}`
+          );
+          return;
+        }
+        console.error("Could not load room info:", e);
+      });
+  }, [roomId, token, router]);
+
+  // Standalone: back from sign-in/up with ?share=1 → reopen the Start dialog
+  useEffect(() => {
+    if (roomId !== null) return;
+    if (new URLSearchParams(window.location.search).get("share") === "1" && getToken()) {
+      setDialog("start");
+      router.replace("/canvas"); // so a refresh doesn't reopen it
+    }
+  }, [roomId, router]);
+
+  const openShare = () => {
+    if (roomId === null) setDialog(getToken() ? "start" : "signin");
+    else if (liveShareId) setDialog("link");
+    else if (roomInfo?.isOwner) setDialog("start");
+  };
+
+  // Room owner, not shared: create the link and put it in the address bar
+  const handleRoomStart = async () => {
+    if (!token || !roomId) return;
+    const id = await startSharing(token, roomId);
+    setLiveShareId(id);
+    setShareHash(id);
+    setDialog("link");
+  };
+
+  // Room owner: kill the link for everyone (the ws-server kicks connected guests)
+  const handleStop = async () => {
+    if (!token || !roomId) return;
+    await stopSharing(token, roomId);
+    setLiveShareId(null);
+    setShareHash(null);
+    setDialog(null);
+  };
+
+  // Standalone: the local drawing becomes a new room of the logged-in user
+  const handleStandaloneStart = async (name: string) => {
+    const t = getToken();
+    if (!t || !game) return;
+
+    // 1. create the room
+    const newRoomId = await createRoom(t, name);
+
+    try {
+      // 2. upload the drawing with FRESH ids: Chat.shapeId is unique across the whole table,
+      //    and the { shape } wrapper is the same format Game sends and toShape() reads
+      const rows = game.getShapes().map((shape) => {
+        const id = crypto.randomUUID();
+        return { shapeId: id, message: JSON.stringify({ shape: { ...shape, id } }) };
+      });
+      if (rows.length > 0) await importShapes(t, newRoomId, rows);
+
+      // 3. start the session
+      const newShareId = await startSharing(t, newRoomId);
+
+      // 4. only now (the server has it) remove the local copy
+      localStorage.removeItem(CANVAS_STORAGE_KEY);
+
+      // 5. open the room with its link
+      router.push(`/canvas/${newRoomId}#room=${newShareId}`);
+    } catch (e) {
+      // don't leave an empty half-made room in the sidebar
+      await deleteRoom(t, newRoomId).catch(() => {});
+      throw e; // StartSessionDialog shows it
+    }
+  };
 
   // To update tool when changed
   useEffect(() => {
@@ -74,13 +218,50 @@ const Canvas = ({ roomId, token }: { roomId: string | null; token: string | null
         onReset={() => game?.setScale(1)}
       />
       {roomId === null && (
-        <button className="fixed top-4 right-4 rounded-lg bg-neutral-800 px-3 py-2 text-sm text-white hover:bg-neutral-700 select-none"
-        onClick={() => {
-          if(window.confirm("Clear the whole canvas?"))
-          game?.clearAllShapes();
-        }}>
-          Clear Canvas
+        <div className="fixed top-4 right-4 flex gap-2 select-none">
+          <button
+            className="flex items-center gap-2 rounded-lg bg-indigo-500 px-3 py-2 text-sm text-white hover:bg-indigo-400"
+            onClick={openShare}
+          >
+            <Share2 className="h-4 w-4" />
+            Share
+          </button>
+          <button className="rounded-lg bg-neutral-800 px-3 py-2 text-sm text-white hover:bg-neutral-700"
+          onClick={() => {
+            if(window.confirm("Clear the whole canvas?"))
+            game?.clearAllShapes();
+          }}>
+            Clear Canvas
+          </button>
+        </div>
+      )}
+      {roomId !== null && (
+        <button
+          title={liveShareId ? "Live session: share link" : "Share"}
+          onClick={openShare}
+          className={`fixed top-4 right-16 rounded-lg p-2 text-white select-none ${
+            liveShareId ? "bg-emerald-600 hover:bg-emerald-500" : "bg-neutral-800 hover:bg-neutral-700"
+          }`}
+        >
+          <Share2 className="h-5 w-5" />
         </button>
+      )}
+
+      {dialog === "signin" && <SignInPrompt onClose={() => setDialog(null)} />}
+      {dialog === "start" && (
+        <StartSessionDialog
+          mode={roomId === null ? "standalone" : "room"}
+          onStart={roomId === null ? handleStandaloneStart : handleRoomStart}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === "link" && liveShareId && roomId && (
+        <ShareLinkDialog
+          link={buildShareLink(roomId, liveShareId)}
+          isOwner={!!roomInfo?.isOwner}
+          onStop={handleStop}
+          onClose={() => setDialog(null)}
+        />
       )}
     </div>
   );

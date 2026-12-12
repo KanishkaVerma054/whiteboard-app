@@ -2,7 +2,10 @@ import axios from "axios";
 import { HTTP_BACKEND } from "@/config";
 
 // createdAt arrives as an ISO string over JSON, not a Date
-export type RoomItem = { id: number; slug: string; createdAt: string };
+export type RoomItem = { id: number; slug: string; createdAt: string; shareId: string | null };
+
+// matches GET /room/:roomId/info: slug and shareId are only sent to the owner
+export type RoomInfo = { roomId: number; isOwner: boolean; slug?: string; shareId?: string | null };
 
 // the http-server middleware passes the raw header to jwt.verify — no "Bearer " prefix
 const auth = (token: string) => ({ headers: { Authorization: token } });
@@ -27,4 +30,30 @@ export async function createRoom(token: string, name: string): Promise<number> {
 
 export async function deleteRoom(token: string, id: number): Promise<void> {
     await axios.delete(`${HTTP_BACKEND}/room/${id}`, auth(token));
+}
+
+export async function getRoomInfo(token: string, roomId: string): Promise<RoomInfo> {
+    const res = await axios.get<RoomInfo>(`${HTTP_BACKEND}/room/${roomId}/info`, auth(token));
+    return res.data;
+}
+
+// Start session: returns the new share id, or the current one if a session is already running
+export async function startSharing(token: string, roomId: string | number): Promise<string> {
+    // post(url, body, config): the empty body comes first so the auth headers land in config
+    const res = await axios.post(`${HTTP_BACKEND}/room/${roomId}/share`, {}, auth(token));
+    return res.data.shareId;
+}
+
+// Stop session: the current link dies for everyone and connected guests are kicked
+export async function stopSharing(token: string, roomId: string | number): Promise<void> {
+    await axios.delete(`${HTTP_BACKEND}/room/${roomId}/share`, auth(token));
+}
+
+// moves a standalone drawing into a room the caller owns, all shapes in one transaction
+export async function importShapes(
+    token: string,
+    roomId: number,
+    shapes: { shapeId: string; message: string }[]
+): Promise<void> {
+    await axios.post(`${HTTP_BACKEND}/room/${roomId}/shapes`, { shapes }, auth(token));
 }

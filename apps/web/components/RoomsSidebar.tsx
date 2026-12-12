@@ -7,6 +7,7 @@ import axios from "axios";
 import { Check, Plus, Share2, Trash2, X } from "lucide-react";
 import { clearToken, getToken } from "@/lib/auth";
 import { createRoom, deleteRoom, errorMessage, listRooms, RoomItem } from "@/lib/rooms";
+import { buildShareLink, copyToClipboard } from "@/lib/shareLink";
 
 export const RoomsSidebar = ({
   activeRoomId,
@@ -80,16 +81,12 @@ export const RoomsSidebar = ({
   const handleShare = async (e: React.MouseEvent, room: RoomItem) => {
     e.preventDefault();
     e.stopPropagation();
-    const url = `${window.location.origin}/canvas/${room.id}`;
-    try {
-      // navigator.clipboard only exists on https / localhost
-      if (!navigator.clipboard) throw new Error("no clipboard");
-      await navigator.clipboard.writeText(url);
+    // only shared rooms have a working link (the button isn't shown otherwise)
+    if (!room.shareId) return;
+    if (await copyToClipboard(buildShareLink(room.id, room.shareId))) {
       setCopiedId(room.id);
       if (copiedTimer.current) clearTimeout(copiedTimer.current);
       copiedTimer.current = setTimeout(() => setCopiedId(null), 2000);
-    } catch {
-      window.prompt("Copy this link to share the room", url);
     }
   };
 
@@ -182,21 +179,30 @@ export const RoomsSidebar = ({
                       String(room.id) === activeRoomId ? "bg-neutral-800" : ""
                     }`}
                   >
-                    <Link href={`/canvas/${room.id}`} onClick={onClose} className="flex-1 truncate px-3 py-2">
-                      {room.slug}
+                    <Link
+                      href={`/canvas/${room.id}`}
+                      onClick={onClose}
+                      className="flex flex-1 items-center gap-2 truncate px-3 py-2"
+                    >
+                      {room.shareId && (
+                        <span title="Live session" className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+                      )}
+                      <span className="truncate">{room.slug}</span>
                     </Link>
                     <span className="flex items-center gap-1 pr-2 opacity-0 group-hover:opacity-100">
-                      <button
-                        title="Copy share link"
-                        className="rounded p-1 hover:bg-neutral-700"
-                        onClick={(e) => handleShare(e, room)}
-                      >
-                        {copiedId === room.id ? (
-                          <Check className="h-4 w-4 text-green-400" />
-                        ) : (
-                          <Share2 className="h-4 w-4" />
-                        )}
-                      </button>
+                      {room.shareId && (
+                        <button
+                          title="Copy share link"
+                          className="rounded p-1 hover:bg-neutral-700"
+                          onClick={(e) => handleShare(e, room)}
+                        >
+                          {copiedId === room.id ? (
+                            <Check className="h-4 w-4 text-green-400" />
+                          ) : (
+                            <Share2 className="h-4 w-4" />
+                          )}
+                        </button>
+                      )}
                       <button
                         title="Delete room"
                         className="rounded p-1 hover:bg-neutral-700 hover:text-red-400"

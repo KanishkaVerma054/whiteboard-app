@@ -5,10 +5,12 @@ import { prismaClient } from "@repo/db/client";
 import { RoomBroadcaster } from "./RoomBroadcaster.ts";
 
 const PORT = Number(process.env.PORT ?? 4000);
-const broadcaster = new RoomBroadcaster(broadcastLocal);
+const broadcaster = new RoomBroadcaster(broadcastLocal, handleControl);
+
+type Role = "owner" | "guest";
 interface User {
   ws: WebSocket;
-  rooms: string[];
+  rooms: Map<string, Role>; // roomId (as a string) → how this socket got in
   userId: string;
   isAlive: boolean;
   chain: Promise<void>;
@@ -39,10 +41,24 @@ const checkUser = (token: string): string | null => {
 function broadcastLocal(roomId: string, payload: object) {
   const data = JSON.stringify(payload);
   users.forEach((user) => {
-    if (user.rooms.includes(roomId) && user.ws.readyState === WebSocket.OPEN) {
+    if (user.rooms.has(roomId) && user.ws.readyState === WebSocket.OPEN) {
       user.ws.send(data);
     }
   });
+}
+
+// Stop session (published by the http-server): remove every guest of the room connected to THIS
+// instance; each ws-server instance gets the message from Redis. A function declaration, so it is
+// hoisted above the `new RoomBroadcaster(...)` line that needs it.
+function handleControl(msg: { type: string; roomId: string }) {
+  if (msg.type !== "share_revoked") return;
+  for (const user of users) {
+    if (user.rooms.get(msg.roomId) !== "guest") continue; // owners stay in
+    user.rooms.delete(msg.roomId); // the membership check on writes now blocks them
+    if (user.ws.readyState === WebSocket.OPEN) {
+      user.ws.send(JSON.stringify({ type: "access_revoked", roomId: msg.roomId }));
+    }
+  }
 }
 
 async function main() {
@@ -115,7 +131,7 @@ async function main() {
 
     const currentUser: User = {
       userId,
-      rooms: [],
+      rooms: new Map(),
       ws,
       isAlive: true,
       chain: Promise.resolve(),
@@ -144,18 +160,50 @@ async function main() {
         parsedData = JSON.parse(data);
       }
 
-      //TODO: does the roomId exists then only let the user to subscribe messages to the room, does the user have the access to join the specific room(only some people can join the room)
+      // Only members may write: one in-memory lookup per message, no DB query.
+      // Returns false (and tells the client) when this socket isn't in the room.
+      const isMember = (roomId: string) => {
+        if (currentUser.rooms.has(roomId)) return true;
+        ws.send(JSON.stringify({ type: "access_denied", roomId }));
+        return false;
+      };
 
       if (parsedData.type === "join_room") {
         const user = users.find((x) => x.ws === ws);
         if (!user) return;
 
-        const roomId = parsedData.roomId;
-        if (!user.rooms.includes(roomId)) {
-          user.rooms.push(roomId);
+        const roomId = String(parsedData.roomId);
+        // Number("abc") is NaN, and Prisma throws on id: NaN
+        if (!Number.isInteger(Number(roomId))) {
+          ws.send(JSON.stringify({ type: "access_denied", roomId }));
+          return;
         }
 
         try {
+          // owner = the room's creator; guest = holds the room's current share id.
+          // A missing room, or no/old share id, is refused.
+          const room = await prismaClient.room.findUnique({
+            where: { id: Number(roomId) },
+            select: { adminId: true, shareId: true },
+          });
+
+          let role: Role | null = null;
+          if (room && room.adminId === userId) {
+            role = "owner";
+          } else if (
+            room &&
+            room.shareId !== null && // otherwise shareId: null would match an unshared room
+            room.shareId === parsedData.shareId
+          ) {
+            role = "guest";
+          }
+
+          if (!role) {
+            ws.send(JSON.stringify({ type: "access_denied", roomId }));
+            return;
+          }
+          user.rooms.set(roomId, role);
+
           const chats = await prismaClient.chat.findMany({
             where: { roomId: Number(roomId) },
             orderBy: { id: "asc" },
@@ -184,13 +232,14 @@ async function main() {
         if (!user) {
           return;
         }
-        user.rooms = user?.rooms.filter((x) => x !== parsedData.roomId);
+        user.rooms.delete(String(parsedData.roomId));
       }
 
       if (parsedData.type === "chat") {
         //TODO: check if the message isn't too long; also check if the message doesnot have something abnoxious written in it
 
-        const roomId = parsedData.roomId;
+        const roomId = String(parsedData.roomId);
+        if (!isMember(roomId)) return;
         const message = parsedData.message;
         const shapeId = parsedData.shapeId;
 
@@ -219,14 +268,13 @@ async function main() {
           );
         }
 
-        //TODO: fix: we are not persisting things to the database,
-        // TODO: THIS SHOULD BE FIXED: there is no auth(anyone can send messages to any room e.g. I subscribe to room1 but sending message to room2)
       }
 
       // Persists an edited (moved/resized) shape by overwriting the Chat row that owns its shapeId,
       // instead of inserting a new row — keeps the shape's history as one row, not a duplicate.
       if (parsedData.type === "shape_update") {
-        const roomId = parsedData.roomId;
+        const roomId = String(parsedData.roomId);
+        if (!isMember(roomId)) return;
         const message = parsedData.message;
         const shapeId = parsedData.shapeId;
 
@@ -256,7 +304,8 @@ async function main() {
       }
 
       if (parsedData.type === "shape_delete") {
-        const roomId = parsedData.roomId;
+        const roomId = String(parsedData.roomId);
+        if (!isMember(roomId)) return;
         const shapeId = parsedData.shapeId;
 
         if (!shapeId) return;
