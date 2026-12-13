@@ -1,39 +1,33 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Check, Copy, Play, X } from "lucide-react";
 import { Modal } from "./Modal";
+import { AuthModal, type AuthMode } from "./AuthModal";
 import { errorMessage } from "@/lib/rooms";
 import { copyToClipboard } from "@/lib/shareLink";
 
 const primaryButton =
   "flex items-center justify-center gap-2 rounded-lg bg-indigo-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-400 disabled:opacity-50";
 
-// Standalone canvas, logged out (CollabyDraw's CollabAuthPrompt).
-// After signing in/up, AuthPage sends the user to /canvas?share=1, which reopens the Start dialog.
-export const SignInPrompt = ({ onClose }: { onClose: () => void }) => {
-  const router = useRouter();
-  const callbackUrl = encodeURIComponent("/canvas?share=1");
+// Standalone canvas, logged out (CollabyDraw's CollabAuthPrompt): the same animated sign-in popup as the
+// home page, headed "Live collaboration". It never leaves the page, so the drawing stays put, and a
+// successful sign-in / sign-up calls onSignedIn, which opens the Start dialog straight away.
+export const SignInPrompt = ({ onClose, onSignedIn }: { onClose: () => void; onSignedIn: () => void }) => {
+  const [mode, setMode] = useState<AuthMode>("signin");
 
   return (
-    <Modal onClose={onClose}>
-      <h2 className="mb-4 text-center text-xl font-bold text-indigo-300">Live collaboration</h2>
-      <p className="mb-6 text-center text-sm text-neutral-300">
-        Sign in or create a free account to share this canvas. Your drawing will be moved into a new room.
-      </p>
-      <div className="flex justify-center gap-3">
-        <button className={primaryButton} onClick={() => router.push(`/signup?callbackUrl=${callbackUrl}`)}>
-          Create account
-        </button>
-        <button
-          className="rounded-lg bg-neutral-800 px-5 py-2.5 text-sm font-semibold hover:bg-neutral-700"
-          onClick={() => router.push(`/signin?callbackUrl=${callbackUrl}`)}
-        >
-          Sign in
-        </button>
-      </div>
-    </Modal>
+    <AuthModal
+      mode={mode}
+      onModeChange={setMode}
+      onClosed={onClose}
+      onSuccess={onSignedIn}
+      theme="neutral"
+      header={{
+        title: "Live collaboration",
+        description: "Sign in or create a free account to share this canvas. Your drawing will be moved into a new room.",
+      }}
+    />
   );
 };
 

@@ -60,7 +60,7 @@ function ToolButton({
       aria-pressed={active}
       onClick={onClick}
       className={`flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
-        active ? "bg-[#4a8cf7] text-white" : "text-neutral-200 hover:bg-white/10"
+        active ? "bg-indigo-500 text-white" : "text-neutral-200 hover:bg-white/10"
       }`}
     >
       {icon}

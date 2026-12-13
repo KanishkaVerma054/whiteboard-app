@@ -1,9 +1,10 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Game } from "@/app/draw/Game";
-import { Share2 } from "lucide-react";
+import { Pencil, Share2 } from "lucide-react";
 import axios from "axios";
 import { CANVAS_STORAGE_KEY, PanelState, ZOOM_STEP } from "@/types/types";
 import { clearToken, getToken } from "@/lib/auth";
@@ -239,6 +240,15 @@ const Canvas = ({
           </button>
         </div>
       )}
+      {/* faded link back to the home page, like tldraw's "Made with tldraw" corner (standalone and rooms) */}
+      <Link
+        href="/"
+        title="Go to the thinkdraw home page"
+        className="fixed bottom-4 right-4 flex h-10 items-center gap-2 rounded-lg bg-neutral-800/50 px-3.5 text-sm font-medium text-neutral-300 opacity-70 transition hover:bg-neutral-800 hover:text-white hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-indigo-500 select-none"
+      >
+        <Pencil className="h-4 w-4" />
+        Made with thinkdraw
+      </Link>
       {roomId !== null && (
         <button
           title={liveShareId ? "Live session: share link" : "Share"}
@@ -251,7 +261,7 @@ const Canvas = ({
         </button>
       )}
 
-      {dialog === "signin" && <SignInPrompt onClose={() => setDialog(null)} />}
+      {dialog === "signin" && <SignInPrompt onClose={() => setDialog(null)} onSignedIn={() => setDialog("start")} />}
       {dialog === "start" && (
         <StartSessionDialog
           mode={roomId === null ? "standalone" : "room"}
