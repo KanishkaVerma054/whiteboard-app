@@ -16,6 +16,8 @@ export const FONT_FAMILIES: Record<FontFamily, {label: string; css: string}> = {
 }
 export const DEFAULT_FONT_FAMILY: FontFamily = "sans";
 export const LINE_HEIGHT = 1.2;
+// text editor: spare screen px in the textarea so the caret at the end of a line isn't clipped
+export const TEXT_CARET_ROOM = 2;
 export type FontSizes = "S"| "M" | "L" | "XL";
 export const FONT_SIZES: Record<FontSizes, number> = { S: 16, M: 20, L: 28, XL: 36};
 export const DEFAULT_FONT_SIZE = FONT_SIZES.M 

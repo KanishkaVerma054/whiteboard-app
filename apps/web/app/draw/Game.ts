@@ -19,6 +19,7 @@ import {
   HANDLE_SCREEN_SIZE,
   HIT_TEST_PADDING,
   LINE_HEIGHT,
+  TEXT_CARET_ROOM,
   MAX_ZOOM,
   MIN_ZOOM,
   OutgoingMessage,
@@ -214,6 +215,10 @@ export class Game {
   private rotationStartAngle: number = 0;
   private shapeRotationAtStart: number = 0;
   private enableTextArea: HTMLTextAreaElement | null = null;
+  // world-space box of the text being edited (drawn as a live selection box, tldraw-style)
+  private editingBox: { x: number; y: number; width: number; height: number } | null = null;
+  // commits the open text editor (set by textEditing) — used when the canvas is clicked mid-edit
+  private finishTextEditing: (() => void) | null = null;
   private currentFontFamily: FontFamily = DEFAULT_FONT_FAMILY;
   private editingShapeId: string | null = null;
   private onPanelChange?: (state: PanelState | null) => void;
@@ -333,6 +338,14 @@ export class Game {
       return;
     if (this.selectedTool !== "select" || this.selectedShapeIndex === null)
       return;
+
+    const selectedShape = this.existingShapes[this.selectedShapeIndex];
+    if (e.key === "Enter" && selectedShape?.type === "text") {
+      // tldraw: Enter on a selected text shape starts editing it
+      e.preventDefault();
+      this.textEditing(selectedShape.x, selectedShape.y, selectedShape);
+      return;
+    }
 
     if (e.key === "Delete" || e.key === "Backspace") {
       const shape = this.existingShapes[this.selectedShapeIndex];
@@ -455,7 +468,15 @@ export class Game {
       }
     });
 
-    if (
+    if (this.enableTextArea && this.editingBox) {
+      // text being typed: selection box only, no handles (like tldraw while editing)
+      const editing = this.existingShapes.find((s) => s.id === this.editingShapeId);
+      this.drawSelectionOutline(
+        { id: "__editing__", type: "text", rotation: editing?.rotation ?? 0, strokeColour: "", text: "",
+          fontSize: 0, ...this.editingBox } as Shape,
+        false
+      );
+    } else if (
       this.selectedShapeIndex !== null &&
       this.existingShapes[this.selectedShapeIndex]
     ) {
@@ -695,6 +716,12 @@ export class Game {
 
   // mouseDownHandler: User presses the mouse button; shapes begin to draw; Records where the user started to clicking
   mouseDownHandler = (e: MouseEvent) => {
+    // tldraw: clicking the canvas while typing ends the edit, and the same click then does its
+    // normal job (select another shape, deselect, start a drag) — so commit first, then carry on
+    if (this.enableTextArea) {
+      e.preventDefault(); // keep the textarea's blur from racing this handler
+      this.finishTextEditing?.();
+    }
     const { x, y } = this.transformScreenToWorld(e.clientX, e.clientY);
     this.clicked = true;
     this.previewSeed = rough.newSeed(); // a fresh wobble per drag, reused by the shape created on mouseup
@@ -1474,7 +1501,7 @@ export class Game {
   // Styled after Excalidraw's selection UI: a solid indigo outline sitting a small gap
   // outside the shape (not flush against it), white-filled handles with a rounded square
   // for resize corners and a plain circle for rotate, both stroked in the same indigo.
-  private drawSelectionOutline(shape: Shape) {
+  private drawSelectionOutline(shape: Shape, withHandles = true) {
     const box = SelectionLogic.getPaddedBox(
       SelectionLogic.getBoundingBox(shape),
       SELECTION_PADDING / this.scale
@@ -1490,6 +1517,10 @@ export class Game {
     this.ctx.lineWidth = 1 / this.scale;
     this.ctx.strokeStyle = SELECTION_COLOR;
     this.ctx.strokeRect(box.x, box.y, box.width, box.height);
+    if (!withHandles) {
+      this.ctx.restore();
+      return;
+    }
 
     const handleSize = HANDLE_SCREEN_SIZE / this.scale;
     const handleRadius = 2 / this.scale;
@@ -1603,11 +1634,29 @@ export class Game {
     return { width, height: lines.length * fontSize * LINE_HEIGHT };
   }
 
+  // Text editing, modelled on tldraw's text tool:
+  //  - the text is treated as a selected shape from the first keystroke: the tool switches to "select"
+  //    right away and the normal selection box (no handles) follows the text as it grows; the textarea
+  //    itself has no border — it just sits exactly on top of where the canvas will draw the text
+  //  - a new text box is anchored by alignment like tldraw's createTextShape: the click is the
+  //    vertical middle of the first line, and the left edge / centre / right edge horizontally
+  //  - Escape and Ctrl/Cmd+Enter both finish and keep the text; empty text is deleted
+  //  - when it's done the text stays selected (and a canvas click that ended it is then handled normally,
+  //    see the top of mouseDownHandler)
   private textEditing(worldX: number, worldY: number, existing?: TextShape) {
     const textArea = document.createElement("textarea");
     this.enableTextArea = textArea;
-
     this.editingShapeId = existing?.id ?? null;
+    this.clicked = false; // the click that opened the editor must not start a drag/marquee
+
+    // like tldraw: editing happens inside the select tool, so the toolbar shows Select while typing
+    if (this.selectedTool !== "select") {
+      this.selectedTool = "select";
+      this.onToolChange?.("select");
+    }
+    this.selectedShapeIndex = null; // the live editing box is drawn instead of the old outline
+    this.activeHandle = null;
+    this.isDraggingShape = false;
 
     Object.assign(textArea.style, {
       position: "absolute",
@@ -1618,86 +1667,110 @@ export class Game {
       left: "0",
       margin: "0",
       padding: "0",
-      border: "1px dotted white",
+      border: "0",
+      boxSizing: "content-box",
       outline: "0",
       resize: "none",
       background: "transparent",
       overflow: "hidden",
+      scrollbarWidth: "none",
       whiteSpace: "pre",
-      color: "white",
       zIndex: "100",
     });
-    const fontSize = existing?.fontSize ?? this.currentFontSize;
-    this.editingFontSize = fontSize;
-    const fontFamily = existing?.fontFamily ?? this.currentFontFamily;
-    this.editingFontFamily = fontFamily;
-    const textAlign = existing?.textAlign ?? this.currentTextAlign;
-    this.editingTextAlign = textAlign;
+    textArea.wrap = "off";
+    textArea.spellcheck = false;
+    textArea.autocomplete = "off";
 
-    const strokeColour = existing?.strokeColour ?? this.currentStrokeColour;
-    this.editingStrokeColour = strokeColour;
-    textArea.style.color = strokeColour;
-    this.syncPanel();
-    textArea.style.font = `${fontSize * this.scale}px/${LINE_HEIGHT} ${FONT_FAMILIES[fontFamily].css}`;
-    textArea.style.transform = `translate(${worldX * this.scale + this.panX}px, ${worldY * this.scale + this.panY}px)`;
+    this.editingFontSize = existing?.fontSize ?? this.currentFontSize;
+    this.editingFontFamily = existing?.fontFamily ?? this.currentFontFamily;
+    this.editingTextAlign = existing?.textAlign ?? this.currentTextAlign;
+    this.editingStrokeColour = existing?.strokeColour ?? this.currentStrokeColour;
+
+    // fraction of the width that sits left of the anchor point, per alignment
+    const alignFactor = (a: TextAlign) => (a === "left" ? 0 : a === "center" ? 0.5 : 1);
+
+    // The anchor is the point that stays put while the text grows: left edge for left-aligned,
+    // centre for centred, right edge for right-aligned (tldraw's onBeforeUpdate does the same).
+    let anchorX: number;
+    let top: number;
+    if (existing) {
+      anchorX = existing.x + alignFactor(this.editingTextAlign) * existing.width;
+      top = existing.y;
+    } else {
+      anchorX = worldX;
+      top = worldY - (this.editingFontSize * LINE_HEIGHT) / 2; // click = middle of the first line
+    }
+    let lastAlign = this.editingTextAlign;
 
     this.canvas.parentElement?.appendChild(textArea);
-    if (existing) {
-      textArea.value = existing.text;
-      this.clearCanvas();
-    }
+    if (existing) textArea.value = existing.text;
+
+    // Sizes come from measureText — the same canvas measurement save() stores — so the textarea,
+    // the live selection box and the final shape all agree exactly.
+    const layout = () => {
+      // an alignment change re-aligns the text inside the box without moving the box (like tldraw)
+      if (this.editingTextAlign !== lastAlign && this.editingBox) {
+        anchorX = this.editingBox.x + alignFactor(this.editingTextAlign) * this.editingBox.width;
+        lastAlign = this.editingTextAlign;
+      }
+      const { width, height } = this.measureText(
+        textArea.value || " ",
+        this.editingFontSize,
+        this.editingFontFamily
+      );
+      const x = anchorX - alignFactor(this.editingTextAlign) * width;
+      this.editingBox = { x, y: top, width, height };
+
+      // TEXT_CARET_ROOM spare px so the caret at a line's end isn't clipped by overflow:hidden; it
+      // goes on the side the text grows towards, and the box shifts left by the left part of it
+      const padLeft = TEXT_CARET_ROOM * alignFactor(this.editingTextAlign);
+      textArea.style.paddingLeft = `${padLeft}px`;
+      textArea.style.paddingRight = `${TEXT_CARET_ROOM - padLeft}px`;
+      textArea.style.width = `${width * this.scale}px`;
+      textArea.style.height = `${height * this.scale}px`;
+      textArea.style.transform = `translate(${x * this.scale + this.panX - padLeft}px, ${top * this.scale + this.panY}px)`;
+      this.clearCanvas(); // redraws the live selection box
+    };
+
+    this.updateEditorFont = () => {
+      textArea.style.font = `${this.editingFontSize * this.scale}px/${LINE_HEIGHT} ${FONT_FAMILIES[this.editingFontFamily].css}`;
+      textArea.style.textAlign = this.editingTextAlign;
+      textArea.style.color = this.editingStrokeColour;
+      textArea.style.caretColor = this.editingStrokeColour;
+      layout();
+    };
+    this.updateEditorFont();
+    this.syncPanel();
+    textArea.addEventListener("input", layout);
+
     setTimeout(() => {
       textArea.focus();
       if (existing) textArea.select();
     }, 0);
 
-    // hidden span measures the current text so the textarea can grow to fit it live
-    const span = document.createElement("span");
-    Object.assign(span.style, {
-      visibility: "hidden",
-      position: "absolute",
-      top: "0",
-      left: "0",
-      pointerEvents: "none",
-      whiteSpace: "pre",
-      font: textArea.style.font,
-    });
-    document.body.appendChild(span);
-
-    const resize = () => {
-      span.textContent = textArea.value || " ";
-      textArea.style.width = `${span.offsetWidth + 4}px`;
-      textArea.style.height = `${span.offsetHeight + 4}px`;
-    };
-    resize();
-    textArea.addEventListener("input", resize);
-
-    this.updateEditorFont = () => {
-      const font = `${this.editingFontSize * this.scale}px/${LINE_HEIGHT} ${FONT_FAMILIES[this.editingFontFamily].css}`;
-      textArea.style.font = font;
-      textArea.style.textAlign = this.editingTextAlign;
-      textArea.style.color = this.editingStrokeColour;
-      span.style.font = font;
-      resize();
-    };
-
     let saved = false;
     const save = () => {
       if (saved) return;
       saved = true;
-      const text = textArea.value.trim();
-      // canvas-measured, not DOM-measured — offsetWidth/offsetHeight can read back 0 in edge
-      // cases (e.g. a backgrounded tab), which produced a real, zero-area, unselectable shape
+      const text = textArea.value.trimEnd(); // tldraw trims the end only, so leading indentation survives
+      const box = this.editingBox;
+      this.enableTextArea = null;
+      this.updateEditorFont = null;
+      this.finishTextEditing = null;
+      this.editingShapeId = null;
+      this.editingBox = null;
+      textArea.remove();
+      if (!box) {
+        this.clearCanvas();
+        return;
+      }
+      // final size for the trimmed text, re-anchored the same way as while typing
       const { width, height } = this.measureText(
         text || " ",
         this.editingFontSize,
-        fontFamily
+        this.editingFontFamily
       );
-      this.enableTextArea = null;
-      this.updateEditorFont = null;
-      this.editingShapeId = null;
-      textArea.remove();
-      span.remove();
+      const x = anchorX - alignFactor(this.editingTextAlign) * width;
 
       if (existing) {
         const i = this.existingShapes.findIndex((s) => s.id === existing.id);
@@ -1716,14 +1789,18 @@ export class Game {
         } else {
           const updated: Shape = {
             ...existing,
+            x,
+            y: top,
             text,
-            fontFamily,
+            strokeColour: this.editingStrokeColour,
+            fontFamily: this.editingFontFamily,
             fontSize: this.editingFontSize,
             textAlign: this.editingTextAlign,
             width,
             height,
           };
           this.existingShapes[i] = updated;
+          this.selectedShapeIndex = i; // stays selected after editing, like tldraw
           this.send({
             type: "shape_update",
             shapeId: updated.id,
@@ -1743,18 +1820,19 @@ export class Game {
       const shape: Shape = {
         id: crypto.randomUUID(),
         rotation: 0,
-        strokeColour: this.currentStrokeColour,
+        strokeColour: this.editingStrokeColour,
         type: "text",
-        x: worldX,
-        y: worldY,
+        x,
+        y: top,
         text,
         fontSize: this.editingFontSize,
-        fontFamily: this.currentFontFamily,
+        fontFamily: this.editingFontFamily,
         textAlign: this.editingTextAlign,
         width,
         height,
       };
       this.existingShapes.push(shape);
+      this.selectedShapeIndex = this.existingShapes.length - 1; // stays selected, like tldraw
       this.send({
         type: "chat",
         shapeId: shape.id,
@@ -1763,18 +1841,14 @@ export class Game {
       });
       this.clearCanvas();
     };
+    this.finishTextEditing = save;
+
     textArea.addEventListener("blur", save);
     textArea.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      // tldraw: Escape and Ctrl/Cmd+Enter both finish editing and keep the text
+      if (e.key === "Escape" || (e.key === "Enter" && (e.ctrlKey || e.metaKey))) {
         e.preventDefault();
         save();
-      } else if (e.key === "Escape") {
-        saved = true;
-        textArea.remove();
-        span.remove();
-        this.enableTextArea = null;
-        this.editingShapeId = null;
-        this.clearCanvas();
       }
     });
   }
