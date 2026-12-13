@@ -83,7 +83,7 @@ export const RoomsSidebar = ({
     e.stopPropagation();
     // only shared rooms have a working link (the button isn't shown otherwise)
     if (!room.shareId) return;
-    if (await copyToClipboard(buildShareLink(room.id, room.shareId))) {
+    if (await copyToClipboard(buildShareLink(room.shareId))) {
       setCopiedId(room.id);
       if (copiedTimer.current) clearTimeout(copiedTimer.current);
       copiedTimer.current = setTimeout(() => setCopiedId(null), 2000);

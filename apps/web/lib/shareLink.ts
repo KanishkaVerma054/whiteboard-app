@@ -1,5 +1,7 @@
-// Share links look like /canvas/7#room=<20 hex>,<22 base64url> (the format Excalidraw uses).
-// The share id sits after the "#", which browsers never send to a server, so it stays out of logs.
+// Share links look like /canvas#room=<20 hex>,<22 base64url> (the format Excalidraw uses).
+// No room number in the link: the /canvas page asks the server which room the share id
+// belongs to (POST /share/resolve). The share id sits after the "#", which browsers never
+// send to a server, so it stays out of logs.
 // Cut-down version of CollabyDraw's utils/roomParams.ts.
 
 const RE_ROOM_HASH = /^#room=([0-9a-f]{20},[A-Za-z0-9_-]{22})$/;
@@ -10,14 +12,8 @@ export function getShareIdFromHash(hash: string): string | null {
     return match ? match[1] : null;
 }
 
-export function buildShareLink(roomId: string | number, shareId: string): string {
-    return `${window.location.origin}/canvas/${roomId}#room=${shareId}`;
-}
-
-// change the address bar without navigating (CollabyDraw's setRoomParamsInHash with replace = true)
-export function setShareHash(shareId: string | null) {
-    const url = shareId ? `${window.location.pathname}#room=${shareId}` : window.location.pathname;
-    window.history.replaceState(null, "", url);
+export function buildShareLink(shareId: string): string {
+    return `${window.location.origin}/canvas#room=${shareId}`;
 }
 
 // navigator.clipboard only exists on https / localhost; returns false when it had to fall back

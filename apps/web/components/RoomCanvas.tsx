@@ -22,7 +22,8 @@ const RoomCanvas = ({ roomId }: { roomId: string }) => {
     const t = getToken();
     if (!t) {
       // keep the #room= part through sign-in, or a guest would come back without access
-      router.push(`/signin?callbackUrl=${encodeURIComponent(`/canvas/${roomId}${window.location.hash}`)}`);
+      // pathname, not /canvas/<id>: a guest who came in by /canvas#room= goes back there
+      router.push(`/signin?callbackUrl=${encodeURIComponent(window.location.pathname + window.location.hash)}`);
       return;
     }
     setShareId(getShareIdFromHash(window.location.hash));
@@ -61,7 +62,8 @@ const RoomCanvas = ({ roomId }: { roomId: string }) => {
             <button className="rounded-lg bg-neutral-800 px-4 py-2 hover:bg-neutral-700" onClick={() => router.push("/dashboard")}>
               Go to my rooms
             </button>
-            <button className="rounded-lg bg-neutral-800 px-4 py-2 hover:bg-neutral-700" onClick={() => router.push("/canvas")}>
+            {/* a full load: from /canvas#room=… a router push to /canvas is only a hash change */}
+            <button className="rounded-lg bg-neutral-800 px-4 py-2 hover:bg-neutral-700" onClick={() => window.location.assign("/canvas")}>
               Open my canvas
             </button>
           </div>

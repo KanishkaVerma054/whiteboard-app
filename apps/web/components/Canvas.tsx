@@ -16,7 +16,7 @@ import {
   startSharing,
   stopSharing,
 } from "@/lib/rooms";
-import { buildShareLink, setShareHash } from "@/lib/shareLink";
+import { buildShareLink } from "@/lib/shareLink";
 import { EraserTrail } from "./EraserTrail";
 import { Toolbar, Tool } from "./Toolbar";
 import { PropertiesPanel } from "./PropertiesPanel";
@@ -94,8 +94,12 @@ const Canvas = ({
         setRoomInfo(info);
         if (info.isOwner) {
           setLiveShareId(info.shareId ?? null);
-          // show the live link, or clear a dead #room= from the address bar
-          setShareHash(info.shareId ?? null);
+          // just came from standalone → Start (?shared=1): show the new link straight away.
+          // The owner's address bar stays /canvas/<id>; the link (no room number) is in the dialog.
+          if (info.shareId && new URLSearchParams(window.location.search).get("shared") === "1") {
+            setDialog("link");
+            router.replace(`/canvas/${roomId}`); // so a refresh doesn't reopen it
+          }
         }
       })
       .catch((e) => {
@@ -129,12 +133,11 @@ const Canvas = ({
     else if (roomInfo?.isOwner) setDialog("start");
   };
 
-  // Room owner, not shared: create the link and put it in the address bar
+  // Room owner, not shared: create the link and show it
   const handleRoomStart = async () => {
     if (!token || !roomId) return;
     const id = await startSharing(token, roomId);
     setLiveShareId(id);
-    setShareHash(id);
     setDialog("link");
   };
 
@@ -143,7 +146,6 @@ const Canvas = ({
     if (!token || !roomId) return;
     await stopSharing(token, roomId);
     setLiveShareId(null);
-    setShareHash(null);
     setDialog(null);
   };
 
@@ -165,13 +167,14 @@ const Canvas = ({
       if (rows.length > 0) await importShapes(t, newRoomId, rows);
 
       // 3. start the session
-      const newShareId = await startSharing(t, newRoomId);
+      await startSharing(t, newRoomId);
 
       // 4. only now (the server has it) remove the local copy
       localStorage.removeItem(CANVAS_STORAGE_KEY);
 
-      // 5. open the room with its link
-      router.push(`/canvas/${newRoomId}#room=${newShareId}`);
+      // 5. open the new room; ?shared=1 opens the link dialog there. Not /canvas#room=…:
+      //    we're already on /canvas, and a hash-only change wouldn't remount the page
+      router.push(`/canvas/${newRoomId}?shared=1`);
     } catch (e) {
       // don't leave an empty half-made room in the sidebar
       await deleteRoom(t, newRoomId).catch(() => {});
@@ -257,7 +260,7 @@ const Canvas = ({
       )}
       {dialog === "link" && liveShareId && roomId && (
         <ShareLinkDialog
-          link={buildShareLink(roomId, liveShareId)}
+          link={buildShareLink(liveShareId)}
           isOwner={!!roomInfo?.isOwner}
           onStop={handleStop}
           onClose={() => setDialog(null)}

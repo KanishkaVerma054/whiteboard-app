@@ -37,6 +37,12 @@ export async function getRoomInfo(token: string, roomId: string): Promise<RoomIn
     return res.data;
 }
 
+// share link (/canvas#room=<shareId>) → the room it belongs to; 404 when the session has ended
+export async function resolveShare(token: string, shareId: string): Promise<number> {
+    const res = await axios.post<{ roomId: number }>(`${HTTP_BACKEND}/share/resolve`, { shareId }, auth(token));
+    return res.data.roomId;
+}
+
 // Start session: returns the new share id, or the current one if a session is already running
 export async function startSharing(token: string, roomId: string | number): Promise<string> {
     // post(url, body, config): the empty body comes first so the auth headers land in config

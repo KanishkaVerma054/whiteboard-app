@@ -1,5 +1,6 @@
-import Canvas from "@/components/Canvas";
+import CanvasEntry from "@/components/CanvasEntry";
 
+// /canvas = the standalone canvas, or a shared room when the URL has #room=<shareId>
 export default function StandaloneCanvasPage() {
-    return <Canvas roomId={null} token={null} />
+    return <CanvasEntry />
 }
