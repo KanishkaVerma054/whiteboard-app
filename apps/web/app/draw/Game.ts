@@ -217,6 +217,8 @@ export class Game {
   private currentFontFamily: FontFamily = DEFAULT_FONT_FAMILY;
   private editingShapeId: string | null = null;
   private onPanelChange?: (state: PanelState | null) => void;
+  // tells React to switch the toolbar (after a shape is drawn, the tool goes back to "select")
+  private onToolChange?: (tool: Tool) => void;
   private lastPanelKey: string = "";
   private editingFontFamily: FontFamily = DEFAULT_FONT_FAMILY;
   private updateEditorFont: (() => void) | null = null;
@@ -258,7 +260,8 @@ export class Game {
     onConnectionChange?: (isConnected: boolean) => void,
     onAuthError?: () => void,
     shareId?: string | null,
-    onAccessLost?: (reason: "denied" | "revoked") => void
+    onAccessLost?: (reason: "denied" | "revoked") => void,
+    onToolChange?: (tool: Tool) => void
   ) {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d")!;
@@ -271,6 +274,7 @@ export class Game {
     this.onAuthError = onAuthError;
     this.shareId = shareId ?? null;
     this.onAccessLost = onAccessLost;
+    this.onToolChange = onToolChange;
     this.isStandalone = roomId === null;
     this.roomId = roomId ?? STANDALONE_ROOM_ID;
     this.token = token;
@@ -959,6 +963,13 @@ export class Game {
       }),
       roomId: this.roomId,
     });
+
+    // like Excalidraw: finishing a shape switches to the select tool with the new shape selected,
+    // so it can be moved/resized/restyled right away (pencil strokes included)
+    this.selectedTool = "select";
+    this.selectedShapeIndex = this.existingShapes.length - 1; // just pushed, so it's the last one
+    this.onToolChange?.("select");
+    this.clearCanvas();
   };
 
   // Common fields of a temporary shape the live preview hands to drawShape in sketchy mode,

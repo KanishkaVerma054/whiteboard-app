@@ -77,7 +77,8 @@ const Canvas = ({
             }
           : undefined,
         shareId,
-        (reason) => onAccessLostRef.current?.(reason)
+        (reason) => onAccessLostRef.current?.(reason),
+        setSelectedTool // a state setter is stable, so it doesn't need to be in the deps
       );
       setGame(g);
 
@@ -204,7 +205,6 @@ const Canvas = ({
       <EraserTrail isActive={selectedTool === "eraser"}/>
       <PropertiesPanel
         panel={panel}
-        belowRoomsButton={roomId !== null}
         onFontFamilyChange={(f) => game?.setFontFamily(f)}
         onFontSizeChange={(s) => game?.setFontSize(s)}
         onTextAlignChange={(a) => game?.setTextAlign(a)}

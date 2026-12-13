@@ -39,10 +39,9 @@ const TEXT_ALIGN_ICONS: Record<TextAlign, ReactNode> = {
   right: <AlignRight className="w-4 h-4" />,
 };
 
-// top-left style panel for the selected shape / current tool / open text editor
+// top-right style panel for the selected shape / current tool / open text editor
 export function PropertiesPanel({
   panel,
-  belowRoomsButton,
   onFontFamilyChange,
   onFontSizeChange,
   onTextAlignChange,
@@ -53,8 +52,6 @@ export function PropertiesPanel({
   onStrokeEdgeChange,
   onSloppinessChange,
 }: {
-  // rooms put the "My rooms" button at top-left, so the panel starts below it
-  belowRoomsButton: boolean;
   panel: PanelState | null;
   onFontFamilyChange: (f: FontFamily) => void;
   onFontSizeChange: (s: number) => void;
@@ -70,7 +67,8 @@ export function PropertiesPanel({
   const text = panel.text;
   return (
     <div
-      className={`fixed ${belowRoomsButton ? "top-16" : "top-4"} left-4 flex flex-col gap-1.5 w-fit rounded-lg border border-neutral-700 bg-neutral-900 p-3 text-white`}
+      // pinned top-right below the Share button(s), like tldraw's style panel; bg = tldraw's dark --color-panel
+      className="fixed top-16 right-4 flex max-h-[calc(100vh-8rem)] w-fit flex-col gap-1.5 overflow-y-auto rounded-lg border border-white/5 bg-[hsl(235,6.8%,13.5%)] p-3 text-white shadow-lg shadow-black/40"
       onMouseDown={(e) => e.preventDefault()}
     >
       <span className="text-xs text-gray-400">Stroke</span>
