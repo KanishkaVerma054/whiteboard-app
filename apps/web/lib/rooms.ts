@@ -10,6 +10,13 @@ export type RoomInfo = { roomId: number; isOwner: boolean; slug?: string; shareI
 // the http-server middleware passes the raw header to jwt.verify — no "Bearer " prefix
 const auth = (token: string) => ({ headers: { Authorization: token } });
 
+export type Me = { id: string; name: string; email: string };
+
+export async function getMe(token: string): Promise<Me> {
+    const res = await axios.get<{ user: Me }>(`${HTTP_BACKEND}/me`, auth(token));
+    return res.data.user;
+}
+
 export function errorMessage(e: unknown, fallback: string): string {
     if (axios.isAxiosError(e)) return e.response?.data?.message ?? fallback;
     if (e instanceof Error) return e.message;

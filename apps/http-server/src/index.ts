@@ -139,6 +139,29 @@ app.post("/room", middleware, async (req: Request, res: Response) => {
   }
 });
 
+// the logged-in user's name and email (for the account menu in the sidebar); never the password
+app.get("/me", middleware, async (req: Request, res: Response) => {
+  const userId = req.userId;
+  if (!userId) {
+    res.status(400).json({ message: "User ID is missing" });
+    return;
+  }
+  try {
+    const user = await prismaClient.user.findUnique({
+      where: { id: userId },
+      select: { id: true, name: true, email: true },
+    });
+    if (!user) {
+      // token is valid but its user was deleted — treat it like a bad token
+      res.status(403).json({ message: "unauthorized" });
+      return;
+    }
+    res.json({ user });
+  } catch (e) {
+    res.status(500).json({ message: "Error fetching user" });
+  }
+});
+
 // rooms created by the logged-in user, newest first (for the dashboard sidebar)
 app.get("/rooms", middleware, async (req: Request, res: Response) => {
   const userId = req.userId;

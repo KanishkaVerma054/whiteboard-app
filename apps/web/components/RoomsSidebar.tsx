@@ -4,17 +4,21 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import axios from "axios";
-import { Check, Plus, Share2, Trash2, X } from "lucide-react";
+import { Check, Pencil, Share2, SquarePen, Trash2 } from "lucide-react";
 import { clearToken, getToken } from "@/lib/auth";
 import { createRoom, deleteRoom, errorMessage, listRooms, RoomItem } from "@/lib/rooms";
 import { buildShareLink, copyToClipboard } from "@/lib/shareLink";
+import { AccountMenu } from "./AccountMenu";
 
 export const RoomsSidebar = ({
   activeRoomId,
   onClose,
+  open = true,
 }: {
   activeRoomId?: string;
   onClose?: () => void;
+  // whether the sidebar is showing; RoomCanvas keeps it mounted while hidden (for the slide animation)
+  open?: boolean;
 }) => {
   const router = useRouter();
   const [rooms, setRooms] = useState<RoomItem[]>([]);
@@ -25,6 +29,19 @@ export const RoomsSidebar = ({
   const [creating, setCreating] = useState(false);
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // The sidebar stays mounted while hidden, so its state survives a close. When it closes with an
+  // empty room-name input, drop the input; a typed name is kept for when it opens again.
+  // Adjusting state during render on a prop change (React's recommended pattern), not in an effect.
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (!open && showInput && !newName.trim()) {
+      setShowInput(false);
+      setNewName("");
+      setError(null);
+    }
+  }
 
   // a 403 means the stored token is invalid/expired — send the user back to sign in
   const handleAuthError = useCallback(
@@ -117,28 +134,27 @@ export const RoomsSidebar = ({
 
   return (
     <aside className="w-72 h-full bg-neutral-900 text-white border-r border-neutral-800 flex flex-col p-3 select-none">
+      {/* header like tldraw's: logo on the left, "new room" (pen-in-square) icon on the right */}
       <div className="flex items-center justify-between px-2 py-2">
-        <Link href="/dashboard" className="text-lg font-bold" onClick={onClose}>
-          My rooms
+        <Link href="/dashboard" className="flex items-center gap-2" onClick={onClose}>
+          <span className="flex h-7 w-7 items-center justify-center rounded-md bg-white">
+            <Pencil className="h-4 w-4 text-neutral-900" />
+          </span>
+          <span className="text-xl font-bold tracking-tight">thinkdraw</span>
         </Link>
-        <div className="flex items-center gap-1">
-          <button
-            title="New room"
-            className="rounded-md p-1.5 hover:bg-neutral-800"
-            onClick={() => {
-              setShowInput((s) => !s);
-              setError(null);
-            }}
-          >
-            <Plus className="h-5 w-5" />
-          </button>
-          {onClose && (
-            <button title="Close" className="rounded-md p-1.5 hover:bg-neutral-800" onClick={onClose}>
-              <X className="h-5 w-5" />
-            </button>
-          )}
-        </div>
+        <button
+          title="New room"
+          className={`rounded-md p-1.5 hover:bg-neutral-800 ${showInput ? "bg-neutral-800" : ""}`}
+          onClick={() => {
+            setShowInput((s) => !s);
+            setError(null);
+          }}
+        >
+          <SquarePen className="h-5 w-5" />
+        </button>
       </div>
+
+      <div className="px-2 pb-2 pt-4 text-base font-bold">My Workspace</div>
 
       {showInput && (
         <div className="px-2 py-2">
@@ -165,7 +181,7 @@ export const RoomsSidebar = ({
       <div className="flex-1 overflow-y-auto">
         {loading && <div className="px-3 py-2 text-sm text-neutral-500">Loading…</div>}
         {!loading && rooms.length === 0 && (
-          <div className="px-3 py-2 text-sm text-neutral-500">No rooms yet. Click + to create one.</div>
+          <div className="px-3 py-2 text-sm text-neutral-500">No rooms yet. Click the pen icon to create one.</div>
         )}
         {groups.map(
           (g) =>
@@ -216,6 +232,10 @@ export const RoomsSidebar = ({
               </div>
             )
         )}
+      </div>
+
+      <div className="mt-2 border-t border-neutral-800 pt-2">
+        <AccountMenu onAuthError={handleAuthError} />
       </div>
     </aside>
   );

@@ -23,7 +23,7 @@ export default function DashboardPage() {
     <div className="flex h-screen bg-neutral-950">
       <RoomsSidebar />
       <main className="flex-1 flex items-center justify-center text-neutral-500">
-        Select a room, or click + to create one.
+        Select a room, or click the pen icon to create one.
       </main>
     </div>
   );

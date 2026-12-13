@@ -203,6 +203,7 @@ const Canvas = ({
       <EraserTrail isActive={selectedTool === "eraser"}/>
       <PropertiesPanel
         panel={panel}
+        belowRoomsButton={roomId !== null}
         onFontFamilyChange={(f) => game?.setFontFamily(f)}
         onFontSizeChange={(s) => game?.setFontSize(s)}
         onTextAlignChange={(a) => game?.setTextAlign(a)}
@@ -242,7 +243,7 @@ const Canvas = ({
         <button
           title={liveShareId ? "Live session: share link" : "Share"}
           onClick={openShare}
-          className={`fixed top-4 right-16 rounded-lg p-2 text-white select-none ${
+          className={`fixed top-4 right-4 rounded-lg p-2 text-white select-none ${
             liveShareId ? "bg-emerald-600 hover:bg-emerald-500" : "bg-neutral-800 hover:bg-neutral-700"
           }`}
         >

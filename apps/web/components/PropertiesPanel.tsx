@@ -42,6 +42,7 @@ const TEXT_ALIGN_ICONS: Record<TextAlign, ReactNode> = {
 // top-left style panel for the selected shape / current tool / open text editor
 export function PropertiesPanel({
   panel,
+  belowRoomsButton,
   onFontFamilyChange,
   onFontSizeChange,
   onTextAlignChange,
@@ -52,6 +53,8 @@ export function PropertiesPanel({
   onStrokeEdgeChange,
   onSloppinessChange,
 }: {
+  // rooms put the "My rooms" button at top-left, so the panel starts below it
+  belowRoomsButton: boolean;
   panel: PanelState | null;
   onFontFamilyChange: (f: FontFamily) => void;
   onFontSizeChange: (s: number) => void;
@@ -67,7 +70,7 @@ export function PropertiesPanel({
   const text = panel.text;
   return (
     <div
-      className="fixed top-4 left-4 flex flex-col gap-1.5 w-fit rounded-lg border border-neutral-700 bg-neutral-900 p-3 text-white"
+      className={`fixed ${belowRoomsButton ? "top-16" : "top-4"} left-4 flex flex-col gap-1.5 w-fit rounded-lg border border-neutral-700 bg-neutral-900 p-3 text-white`}
       onMouseDown={(e) => e.preventDefault()}
     >
       <span className="text-xs text-gray-400">Stroke</span>

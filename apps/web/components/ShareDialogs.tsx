@@ -20,17 +20,17 @@ export const SignInPrompt = ({ onClose }: { onClose: () => void }) => {
     <Modal onClose={onClose}>
       <h2 className="mb-4 text-center text-xl font-bold text-indigo-300">Live collaboration</h2>
       <p className="mb-6 text-center text-sm text-neutral-300">
-        Sign in to share this canvas. Your drawing will be moved into a new room.
+        Sign in or create a free account to share this canvas. Your drawing will be moved into a new room.
       </p>
       <div className="flex justify-center gap-3">
-        <button className={primaryButton} onClick={() => router.push(`/signin?callbackUrl=${callbackUrl}`)}>
-          Sign in
+        <button className={primaryButton} onClick={() => router.push(`/signup?callbackUrl=${callbackUrl}`)}>
+          Create account
         </button>
         <button
           className="rounded-lg bg-neutral-800 px-5 py-2.5 text-sm font-semibold hover:bg-neutral-700"
-          onClick={() => router.push(`/signup?callbackUrl=${callbackUrl}`)}
+          onClick={() => router.push(`/signin?callbackUrl=${callbackUrl}`)}
         >
-          Sign up
+          Sign in
         </button>
       </div>
     </Modal>

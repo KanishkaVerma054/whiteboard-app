@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { PanelLeft } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import Canvas from "./Canvas";
 import { RoomsSidebar } from "./RoomsSidebar";
 import { getToken } from "@/lib/auth";
@@ -30,26 +30,50 @@ const RoomCanvas = ({ roomId }: { roomId: string }) => {
     setTokenState(t);
   }, [router, roomId]);
 
+  // Escape closes the sidebar
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSidebarOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [sidebarOpen]);
+
   if (!token) return <div>Loading...</div>;
 
   return (
     <div>
       <Canvas roomId={roomId} token={token} shareId={shareId} onAccessLost={setAccessLost} />
-      <button
-        title="My rooms"
-        className="fixed top-4 right-4 rounded-lg bg-neutral-800 p-2 text-white hover:bg-neutral-700 select-none"
-        onClick={() => setSidebarOpen(true)}
+      {/* The sidebar stays mounted and slides in/out with a transform, so it animates both ways
+          (and its rooms are already loaded when it opens). `inert` keeps the hidden sidebar out of
+          Tab focus and clicks. */}
+      <div
+        className={`fixed inset-0 z-40 bg-black/40 transition-opacity duration-300 ${
+          sidebarOpen ? "opacity-100" : "pointer-events-none opacity-0"
+        }`}
+        onClick={() => setSidebarOpen(false)}
+      />
+      <div
+        inert={!sidebarOpen}
+        className={`fixed left-0 top-0 z-50 h-full transition-transform duration-300 ease-out ${
+          sidebarOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
       >
-        <PanelLeft className="h-5 w-5" />
+        <RoomsSidebar activeRoomId={roomId} open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      </div>
+      {/* the toggle rides along the sidebar's right edge: top-left when closed, next to the panel when open.
+          left-76 = the sidebar's w-72 (18rem) + 1rem gap */}
+      <button
+        title={sidebarOpen ? "Close sidebar" : "My rooms"}
+        aria-expanded={sidebarOpen}
+        className={`fixed top-4 z-50 rounded-lg bg-neutral-800 p-2 text-white transition-[left] duration-300 ease-out hover:bg-neutral-700 select-none ${
+          sidebarOpen ? "left-76" : "left-4"
+        }`}
+        onClick={() => setSidebarOpen((o) => !o)}
+      >
+        {sidebarOpen ? <PanelLeftClose className="h-5 w-5" /> : <PanelLeftOpen className="h-5 w-5" />}
       </button>
-      {sidebarOpen && (
-        <>
-          <div className="fixed inset-0 z-40 bg-black/40" onClick={() => setSidebarOpen(false)} />
-          <div className="fixed left-0 top-0 z-50 h-full">
-            <RoomsSidebar activeRoomId={roomId} onClose={() => setSidebarOpen(false)} />
-          </div>
-        </>
-      )}
       {accessLost && (
         // an overlay, not a redirect: the guest should see why the canvas stopped
         <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-neutral-950/90 text-white select-none">
