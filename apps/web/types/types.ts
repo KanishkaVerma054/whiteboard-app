@@ -93,3 +93,14 @@ export const PREVIEW_THROTTLE_MS = 50; // at most 20 previews a second per user
 export const PREVIEW_STALE_MS = 3000; // a preview not refreshed for this long is removed
 
 export const DRAW_TOOLS: Tool[] = ["rect", "circle", "line", "triangle", "diamond", "arrow", "pencil"];
+
+//--------------Live cursors------------------------
+export const CURSOR_THROTTLE_MS = 50; // at most ~20 cursor updates a second per user
+export const CURSOR_NAME_MAX = 20; // longer names are cut off with "…"
+
+export type RemoteCursor = {
+    x: number; // world coordinates (independent of pan/zoom)
+    y: number;
+    userId: string; // decides the colour
+    name: string;
+};

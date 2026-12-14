@@ -39,7 +39,11 @@ import {
   PREVIEW_THROTTLE_MS,
   DRAW_TOOLS,
   PREVIEW_STALE_MS,
+  CURSOR_THROTTLE_MS,
+  CURSOR_NAME_MAX,
+  RemoteCursor,
 } from "@/types/types";
+import { getUserColour } from "./userColour";
 import { SelectionLogic, type HandleName } from "./SelectionLogic";
 import { EraserLogic } from "./EraserLogic";
 import { WS_URL } from "@/config";
@@ -267,6 +271,11 @@ export class Game {
   private remotePreviews: Map<string, {shape: Shape; receivedAt: number}> = new Map();
   private previewSweep: ReturnType<typeof setInterval> | null = null;
 
+  private pendingCursor: { x: number; y: number } | null = null; // newest position waiting for the throttle
+  private cursorTimer: ReturnType<typeof setTimeout> | null = null;
+  private remoteCursors: Map<string, RemoteCursor> = new Map(); // clientId → the other tab's cursor
+  private redrawQueued: boolean = false; // a redraw is already booked for the next animation frame
+
   constructor(
     canvas: HTMLCanvasElement,
     roomId: string | null,
@@ -311,6 +320,7 @@ export class Game {
 
     if (this.previewSweep !== null) clearInterval(this.previewSweep);
     this.cancelPreview();
+    if (this.cursorTimer !== null) clearTimeout(this.cursorTimer);
 
     const ws = this.socket;
     if (ws) {
@@ -334,6 +344,7 @@ export class Game {
     this.canvas.removeEventListener("mousemove", this.mouseMoveHandler);
     this.canvas.removeEventListener("wheel", this.mouseWheelHandler);
     this.canvas.removeEventListener("dblclick", this.dblClickHandler);
+    this.canvas.removeEventListener("mouseleave", this.mouseLeaveHandler);
     window.removeEventListener("keydown", this.keyDownHandler);
     window.removeEventListener("mouseup", this.finishErasing);
     window.removeEventListener("resize", this.resizeHandler);
@@ -510,6 +521,7 @@ export class Game {
       const sel = this.existingShapes[this.selectedShapeIndex];
       this.drawSelectionOutline(this.remotePreviews.get(sel.id)?.shape ?? sel);
     }
+    this.drawRemoteCursors(); // last, so cursors sit on top of shapes and selection boxes
     this.syncPanel();
   }
 
@@ -915,6 +927,10 @@ export class Game {
 
   // mouseMoveHandler: While user drag the mouse it shows live preview of the shape.
   mouseMoveHandler = (e: MouseEvent) => {
+    // cursor first: it applies to every tool, button held or not, and some branches below return early
+    const world = this.transformScreenToWorld(e.clientX, e.clientY);
+    this.sendCursor(world.x, world.y);
+
     if (this.clicked) {
       const selectedTool: Tool = this.selectedTool;
       const { x: curX, y: curY } =
@@ -1255,6 +1271,7 @@ export class Game {
       passive: false,
     });
     this.canvas.addEventListener("dblclick", this.dblClickHandler);
+    this.canvas.addEventListener("mouseleave", this.mouseLeaveHandler);
   }
 
   // TODO:-----------Shape Logic...will be moved to saperate file later on----------------
@@ -1412,6 +1429,64 @@ export class Game {
   }
 
   // -------------------------- For selection logic--------------------------------------------
+
+  // Other users' pointers: an arrow + a name label at a fixed SCREEN size, so they don't grow or
+  // shrink with zoom. The transform is reset to identity and the world→screen conversion is done
+  // once here. (CollabyDraw keeps the pan/zoom transform AND converts, so its cursors land in the
+  // wrong place whenever you're zoomed or panned.)
+  private drawRemoteCursors() {
+    if (this.remoteCursors.size === 0) return;
+    const ctx = this.ctx;
+    ctx.save();
+    try {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      // every context property used here is set explicitly: never inherit a shape's leftovers
+      ctx.setLineDash([]);
+      ctx.lineJoin = "round";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "alphabetic";
+      ctx.font = "600 12px sans-serif";
+
+      this.remoteCursors.forEach((c) => {
+        const sx = c.x * this.scale + this.panX;
+        const sy = c.y * this.scale + this.panY;
+        const colour = getUserColour(c.userId);
+
+        // arrow (CollabyDraw's shape): white outline first, then the colour on top
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx, sy + 14);
+        ctx.lineTo(sx + 4, sy + 9);
+        ctx.lineTo(sx + 11, sy + 8);
+        ctx.closePath();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+        ctx.fillStyle = colour;
+        ctx.fill();
+
+        // name label, below and to the right of the arrow tip
+        const name =
+          c.name.length > CURSOR_NAME_MAX
+            ? c.name.slice(0, CURSOR_NAME_MAX - 1) + "…"
+            : c.name;
+        const padX = 6;
+        const boxX = sx + 8;
+        const boxY = sy + 16;
+        const boxW = ctx.measureText(name).width + padX * 2;
+        const boxH = 20;
+
+        ctx.beginPath();
+        ctx.roundRect(boxX, boxY, boxW, boxH, 6);
+        ctx.fillStyle = colour;
+        ctx.fill();
+        ctx.fillStyle = "#111111"; // dark text: the colours are all light (70% lightness)
+        ctx.fillText(name, boxX + padX, boxY + 14);
+      });
+    } finally {
+      ctx.restore(); // pan/zoom transform back for whatever draws next
+    }
+  }
 
   // Styled after Excalidraw's selection UI: a solid indigo outline sitting a small gap
   // outside the shape (not flush against it), white-filled handles with a rounded square
@@ -2258,6 +2333,36 @@ export class Game {
     this.pendingPreview = null;
   }
 
+  //----Live cursors----------
+  // Same newest-wins throttle as sendPreview: at most one message per CURSOR_THROTTLE_MS,
+  // always carrying the latest position. Dropped (never queued) if the socket isn't open.
+  private sendCursor(x: number, y: number) {
+    if (this.isStandalone || !this.isSynced) return;
+    this.pendingCursor = { x, y };
+    if (this.cursorTimer !== null) return;
+
+    this.cursorTimer = setTimeout(() => {
+      this.cursorTimer = null;
+      const latest = this.pendingCursor;
+      this.pendingCursor = null;
+      if (!latest || this.socket?.readyState !== WebSocket.OPEN) return;
+      this.socket.send(
+        JSON.stringify({ type: "cursor_move", roomId: this.roomId, x: latest.x, y: latest.y })
+      );
+    }, CURSOR_THROTTLE_MS);
+  }
+
+  // The pointer left the canvas (out of the window, or onto the toolbar/panel, which sit on top of
+  // it): hide our cursor for others instead of leaving it frozen at the edge. It comes back on the
+  // next mousemove over the canvas.
+  mouseLeaveHandler = () => {
+    if (this.cursorTimer !== null) clearTimeout(this.cursorTimer);
+    this.cursorTimer = null;
+    this.pendingCursor = null; // a queued move must not bring the cursor back after the leave
+    if (this.isStandalone || !this.isSynced || this.socket?.readyState !== WebSocket.OPEN) return;
+    this.socket.send(JSON.stringify({ type: "cursor_leave", roomId: this.roomId }));
+  };
+
   private connectWebSocket() {
     if (this.isStandalone || !this.token) return;
     // Don't open a second socket if one is already connecting or open
@@ -2280,6 +2385,7 @@ export class Game {
           type: "join_room",
           roomId: this.roomId,
           shareId: this.shareId,
+          clientId: this.cleintId, // the server keys this tab's cursor by it
         })
       );
     };
@@ -2344,11 +2450,25 @@ export class Game {
         !iAmDragging && isKnownShape(parsed.shape)
         ) {
           this.remotePreviews.set(message.shapeId, { shape: parsed.shape, receivedAt: Date.now( )})
-          // While we're drawing a new shape, mouseMoveHandler paints it after its own clearCanvas,
-          // so redrawing here would wipe it until our next mouse move. Skip; our next move redraws
-          // and picks this preview up.
-          if (!this.isDrawingNewShape()) this.clearCanvas();
-        } 
+          // batched to one redraw per frame; skipped while we draw a new shape (see requestRedraw)
+          this.requestRedraw();
+        }
+      } else if (message.type === "cursor_move") {
+        if (
+          message.clientId !== this.cleintId && // our own echo
+          Number.isFinite(message.x) &&
+          Number.isFinite(message.y)
+        ) {
+          this.remoteCursors.set(message.clientId, {
+            x: message.x,
+            y: message.y,
+            userId: String(message.userId ?? ""),
+            name: String(message.name ?? "Anonymous"),
+          });
+          this.requestRedraw();
+        }
+      } else if (message.type === "cursor_leave") {
+        if (this.remoteCursors.delete(message.clientId)) this.requestRedraw();
       } else if (message.type === "existing_shapes") {
         const serverShapes = (message.messages as StoredShapeRow[])
           .map(toShape)
@@ -2362,6 +2482,7 @@ export class Game {
 
         this.existingShapes = shapes;
         this.remotePreviews.clear(); // a fresh sync: any preview from before it is out of date
+        this.remoteCursors.clear(); // likewise; each cursor comes back on that user's next move
 
         const newIndex = selectedId
           ? shapes.findIndex((s) => s.id === selectedId)
@@ -2398,6 +2519,7 @@ export class Game {
       this.onConnectionChange?.(false);
       // no updates can arrive to remove previews while disconnected, so drop them now
       this.remotePreviews.clear();
+      this.remoteCursors.clear(); // no cursor_leave can reach us while disconnected
       if (this.destroyed) return;
       if (this.accessLost) return; // reconnecting would only be refused again
 
@@ -2604,5 +2726,18 @@ export class Game {
   // canvas pixels (painted by mouseMoveHandler), not in any state clearCanvas redraws from
   private isDrawingNewShape() {
     return this.clicked && DRAW_TOOLS.includes(this.selectedTool);
+  }
+
+  // Network events (cursors, previews) can arrive far faster than the screen refreshes. Merge them
+  // into at most one redraw per animation frame. Skipped while we draw a new shape: that shape
+  // exists only as pixels painted by mouseMoveHandler, so a redraw would wipe it; our next
+  // mousemove redraws anyway and picks up whatever arrived.
+  private requestRedraw() {
+    if (this.redrawQueued) return;
+    this.redrawQueued = true;
+    requestAnimationFrame(() => {
+      this.redrawQueued = false;
+      if (!this.isDrawingNewShape()) this.clearCanvas(); // clearCanvas itself returns if destroyed
+    });
   }
 }

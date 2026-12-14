@@ -14,6 +14,8 @@ interface User {
   userId: string;
   isAlive: boolean;
   chain: Promise<void>;
+  name: string | null; // display name for the cursor label, looked up once on the first join_room
+  clientId: string | null; // the browser tab's id, sent in join_room; keys this socket's cursor
 }
 
 const users: User[] = [];
@@ -55,6 +57,15 @@ function handleControl(msg: { type: string; roomId: string }) {
   for (const user of users) {
     if (user.rooms.get(msg.roomId) !== "guest") continue; // owners stay in
     user.rooms.delete(msg.roomId); // the membership check on writes now blocks them
+    // a removed guest's cursor leaves the room right away. Every instance runs this for its own
+    // sockets, so the guest's own instance publishes it once.
+    if (user.clientId) {
+      void broadcaster.publish(msg.roomId, {
+        type: "cursor_leave",
+        roomId: msg.roomId,
+        clientId: user.clientId,
+      });
+    }
     if (user.ws.readyState === WebSocket.OPEN) {
       user.ws.send(JSON.stringify({ type: "access_revoked", roomId: msg.roomId }));
     }
@@ -135,6 +146,8 @@ async function main() {
       ws,
       isAlive: true,
       chain: Promise.resolve(),
+      name: null,
+      clientId: null,
     }
     users.push(currentUser);
 
@@ -204,6 +217,19 @@ async function main() {
           }
           user.rooms.set(roomId, role);
 
+          // the tab's id: the key for this socket's cursor on everyone's screen
+          if (typeof parsedData.clientId === "string") {
+            user.clientId = parsedData.clientId.slice(0, 64);
+          }
+          // display name for the cursor label: one DB query per socket, not per message
+          if (user.name === null) {
+            const dbUser = await prismaClient.user.findUnique({
+              where: { id: userId },
+              select: { name: true },
+            });
+            user.name = dbUser?.name ?? "Anonymous";
+          }
+
           const chats = await prismaClient.chat.findMany({
             where: { roomId: Number(roomId) },
             orderBy: { id: "asc" },
@@ -232,7 +258,16 @@ async function main() {
         if (!user) {
           return;
         }
-        user.rooms.delete(String(parsedData.roomId));
+        const leftRoom = String(parsedData.roomId);
+        // take this tab's cursor off everyone else's screen in that room
+        if (user.clientId && user.rooms.has(leftRoom)) {
+          await broadcaster.publish(leftRoom, {
+            type: "cursor_leave",
+            roomId: leftRoom,
+            clientId: user.clientId,
+          });
+        }
+        user.rooms.delete(leftRoom);
       }
 
       if (parsedData.type === "chat") {
@@ -317,6 +352,38 @@ async function main() {
         })
       }
 
+      // Live cursor: forwarded to the room, never saved. Who it belongs to (clientId, userId, name)
+      // comes from the server's own record of this socket, never from the message, so nobody can
+      // show up as someone else.
+      if (parsedData.type === "cursor_move") {
+        const roomId = String(parsedData.roomId);
+        if (!isMember(roomId)) return;
+        const { x, y } = parsedData;
+        // rejects strings, NaN and Infinity, which would break drawing on every receiver
+        if (!Number.isFinite(x) || !Number.isFinite(y) || !currentUser.clientId) return;
+
+        await broadcaster.publish(roomId, {
+          type: "cursor_move",
+          roomId,
+          clientId: currentUser.clientId,
+          userId: currentUser.userId,
+          name: currentUser.name ?? "Anonymous",
+          x,
+          y,
+        });
+      }
+
+      // the pointer left the canvas (out of the window, or onto the toolbar/panel)
+      if (parsedData.type === "cursor_leave") {
+        const roomId = String(parsedData.roomId);
+        if (!isMember(roomId) || !currentUser.clientId) return;
+        await broadcaster.publish(roomId, {
+          type: "cursor_leave",
+          roomId,
+          clientId: currentUser.clientId,
+        });
+      }
+
       if (parsedData.type === "shape_delete") {
         const roomId = String(parsedData.roomId);
         if (!isMember(roomId)) return;
@@ -345,6 +412,18 @@ async function main() {
     };
 
     ws.on("close", () => {
+      // tab closed, network dropped (the heartbeat's terminate() also fires "close"), or the server
+      // is shutting down: take this socket's cursor off everyone's screen. `void` because this
+      // handler isn't async; publish() catches its own errors and falls back to local delivery.
+      if (currentUser.clientId) {
+        for (const roomId of currentUser.rooms.keys()) {
+          void broadcaster.publish(roomId, {
+            type: "cursor_leave",
+            roomId,
+            clientId: currentUser.clientId,
+          });
+        }
+      }
       const index = users.findIndex((u) => u.ws === ws);
       if (index !== -1) {
         users.splice(index, 1);
