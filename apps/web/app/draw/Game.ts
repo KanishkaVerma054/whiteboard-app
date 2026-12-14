@@ -35,6 +35,10 @@ import {
   StrokeStyle,
   TextAlign,
   VIEWPORT_SECRET_KEY,
+  PreviewMessage,
+  PREVIEW_THROTTLE_MS,
+  DRAW_TOOLS,
+  PREVIEW_STALE_MS,
 } from "@/types/types";
 import { SelectionLogic, type HandleName } from "./SelectionLogic";
 import { EraserLogic } from "./EraserLogic";
@@ -256,6 +260,13 @@ export class Game {
   private currentSloppiness: Sloppiness = DEFAULT_SLOPPINESS;
   private previewSeed: number = rough.newSeed();
 
+  private cleintId: string = crypto.randomUUID();
+  private drawingShapeId: string | null = null;
+  private pendingPreview: Shape | null = null;
+  private previewTimer: ReturnType<typeof setTimeout> | null = null;
+  private remotePreviews: Map<string, {shape: Shape; receivedAt: number}> = new Map();
+  private previewSweep: ReturnType<typeof setInterval> | null = null;
+
   constructor(
     canvas: HTMLCanvasElement,
     roomId: string | null,
@@ -281,6 +292,7 @@ export class Game {
     this.onAccessLost = onAccessLost;
     this.onToolChange = onToolChange;
     this.isStandalone = roomId === null;
+    if (!this.isStandalone) this.previewSweep = setInterval(this.sweepStalePreviews, 1000);
     this.roomId = roomId ?? STANDALONE_ROOM_ID;
     this.token = token;
     this.messageQueue = new MessageQueue(this.roomId); // here it will not use the roomId paramenter intead this.roomId be used
@@ -296,6 +308,9 @@ export class Game {
 
   destroy() {
     this.destroyed = true;
+
+    if (this.previewSweep !== null) clearInterval(this.previewSweep);
+    this.cancelPreview();
 
     const ws = this.socket;
     if (ws) {
@@ -457,6 +472,7 @@ export class Game {
     // Redraws Existing Shapes
     this.existingShapes.forEach((shape) => {
       if (shape.id === this.editingShapeId) return; // being edited live in the textarea overlay
+      if(this.remotePreviews.has(shape.id)) return;
 
       // A single malformed/legacy shape (mismatched fields for its type, producing NaN
       // geometry) must not be able to abort this loop and hide every shape after it —
@@ -467,6 +483,14 @@ export class Game {
         console.error("Skipping shape that failed to render:", shape, e);
       }
     });
+
+    this.remotePreviews.forEach(({shape}) => {
+      try {
+        this.drawShape(shape)
+      } catch (e) {
+        console.error("Skipping remote preview that failed to render:", shape, e)
+      }
+    })
 
     if (this.enableTextArea && this.editingBox) {
       // text being typed: selection box only, no handles (like tldraw while editing)
@@ -480,7 +504,11 @@ export class Game {
       this.selectedShapeIndex !== null &&
       this.existingShapes[this.selectedShapeIndex]
     ) {
-      this.drawSelectionOutline(this.existingShapes[this.selectedShapeIndex]);
+      // this.drawSelectionOutline(this.existingShapes[this.selectedShapeIndex]);
+
+      // if someone move the shape that you selected, your selection box would stay at the same postion
+      const sel = this.existingShapes[this.selectedShapeIndex];
+      this.drawSelectionOutline(this.remotePreviews.get(sel.id)?.shape ?? sel);
     }
     this.syncPanel();
   }
@@ -725,6 +753,7 @@ export class Game {
     const { x, y } = this.transformScreenToWorld(e.clientX, e.clientY);
     this.clicked = true;
     this.previewSeed = rough.newSeed(); // a fresh wobble per drag, reused by the shape created on mouseup
+    this.drawingShapeId = crypto.randomUUID() // the preview amd the final shape share this id 
 
     this.startX = x;
     this.startY = y;
@@ -811,6 +840,8 @@ export class Game {
   mouseUpHandler = (e: MouseEvent) => {
     this.clicked = false;
 
+    this.cancelPreview();
+
     if (this.selectedTool === "select") {
       const wasEditing =
         this.activeHandle !== null || this.isDraggingShape || this.isRotating;
@@ -838,142 +869,11 @@ export class Game {
       e.clientX,
       e.clientY
     );
-    const width = endX - this.startX;
-    const height = endY - this.startY;
-
-    const selectedTool = this.selectedTool;
-    const newShapeId = crypto.randomUUID();
-    let shape: Shape | null = null;
-    if (selectedTool === "rect") {
-      shape = {
-        id: newShapeId,
-        rotation: 0,
-        strokeColour: this.currentStrokeColour,
-        strokeWidth: this.currentStrokeWidth,
-        strokeStyle: this.currentStrokeStyle,
-        bgFill: this.currentBgFill,
-        strokeEdge: this.currentStrokeEdge,
-        type: "rect",
-        sloppiness: this.currentSloppiness,
-        seed: this.previewSeed, // same seed as the preview, so the wobble doesn't jump on release
-        x: this.startX,
-        y: this.startY,
-        height,
-        width,
-      };
-    } else if (selectedTool === "circle") {
-      const dx = endX - this.startX; // difference between the the mouse movement started and the current mouse position in x-axis
-      const dy = endY - this.startY;
-
-      const calradiusX = Math.abs(dx / 2); // cal. radius of x
-      const calradiusY = Math.abs(dy / 2); // cal. radius of y
-      shape = {
-        id: newShapeId,
-        rotation: 0,
-        strokeColour: this.currentStrokeColour,
-        strokeWidth: this.currentStrokeWidth,
-        strokeStyle: this.currentStrokeStyle,
-        strokeEdge: this.currentStrokeEdge,
-        bgFill: this.currentBgFill,
-        type: "circle",
-        sloppiness: this.currentSloppiness,
-        seed: this.previewSeed, // same seed as the preview, so the wobble doesn't jump on release
-        x: this.startX + dx / 2,
-        y: this.startY + dy / 2,
-        radiusX: calradiusX,
-        radiusY: calradiusY,
-      };
-    } else if (selectedTool === "line") {
-      shape = {
-        id: newShapeId,
-        rotation: 0,
-        strokeColour: this.currentStrokeColour,
-        strokeWidth: this.currentStrokeWidth,
-        strokeStyle: this.currentStrokeStyle,
-        type: "line",
-        sloppiness: this.currentSloppiness,
-        seed: this.previewSeed, // same seed as the preview, so the wobble doesn't jump on release
-        startX: this.startX,
-        startY: this.startY,
-        endX,
-        endY,
-      };
-    } else if (selectedTool === "triangle") {
-      const triSide = Math.max(Math.abs(width), Math.abs(height));
-      const triHeight = (triSide * Math.sqrt(3)) / 2;
-      const triX = width < 0 ? this.startX - triSide : this.startX;
-      const triY = height < 0 ? this.startY - triHeight : this.startY;
-      shape = {
-        id: newShapeId,
-        rotation: 0,
-        strokeColour: this.currentStrokeColour,
-        strokeWidth: this.currentStrokeWidth,
-        strokeStyle: this.currentStrokeStyle,
-        bgFill: this.currentBgFill,
-        strokeEdge: this.currentStrokeEdge,
-        type: "triangle",
-        sloppiness: this.currentSloppiness,
-        seed: this.previewSeed, // same seed as the preview, so the wobble doesn't jump on release
-        x: triX,
-        y: triY,
-        side: triSide,
-      };
-    } else if (
-      selectedTool === "pencil" &&
-      this.currentPencilStroke.length > 1
-    ) {
-      shape = {
-        id: newShapeId,
-        rotation: 0,
-        strokeColour: this.currentStrokeColour,
-        strokeWidth: this.currentStrokeWidth,
-        strokeStyle: this.currentStrokeStyle,
-        bgFill: this.currentBgFill,
-        type: "pencil",
-        points: this.currentPencilStroke,
-      };
-      this.currentPencilStroke = [];
-    } else if (selectedTool === "diamond") {
-      const dx = endX - this.startX;
-      const dy = endY - this.startY;
-
-      // center of the diamond from where the drag happens
-      const cx = this.startX + dx / 2;
-      const cy = this.startY + dy / 2;
-
-      const width = Math.abs(dx);
-      const height = Math.abs(dy);
-      shape = {
-        id: newShapeId,
-        rotation: 0,
-        strokeColour: this.currentStrokeColour,
-        strokeWidth: this.currentStrokeWidth,
-        strokeStyle: this.currentStrokeStyle,
-        bgFill: this.currentBgFill,
-        strokeEdge: this.currentStrokeEdge,
-        type: "diamond",
-        sloppiness: this.currentSloppiness,
-        seed: this.previewSeed, // same seed as the preview, so the wobble doesn't jump on release
-        x: cx,
-        y: cy,
-        width: width,
-        height: height,
-      };
-    } else if (selectedTool === "arrow") {
-      shape = {
-        id: newShapeId,
-        rotation: 0,
-        strokeColour: this.currentStrokeColour,
-        strokeWidth: this.currentStrokeWidth,
-        strokeStyle: this.currentStrokeStyle,
-        type: "arrow",
-        sloppiness: this.currentSloppiness,
-        seed: this.previewSeed, // same seed as the preview, so the wobble doesn't jump on release
-        x: this.startX,
-        y: this.startY,
-        toX: endX,
-        toY: endY,
-      };
+    
+    const shape = this.buildShape(endX, endY, this.drawingShapeId ?? crypto.randomUUID())
+    this.drawingShapeId = null;
+    if(this.selectedTool === "pencil"){
+      this.currentPencilStroke = []
     }
 
     if (!shape) {
@@ -1258,6 +1158,14 @@ export class Game {
           this.startX = curX;
           this.startY = curY;
         }
+
+        if(
+          (this.isRotating || this.activeHandle !== null || this.isDraggingShape)
+          &&
+          this.selectedShapeIndex !== null
+        ) {
+          this.sendPreview(this.existingShapes[this.selectedShapeIndex])
+        }
         this.clearCanvas();
       } else if (selectedTool === "eraser") {
         // mouseup is only heard on the canvas, so a release over the toolbar never reaches
@@ -1286,6 +1194,13 @@ export class Game {
         this.saveViewport(); // for saving to localstorage
 
         this.clearCanvas();
+      }
+
+      if(DRAW_TOOLS.includes(selectedTool) && this.drawingShapeId) {
+        const preview = this.buildShape(curX, curY, this.drawingShapeId);
+        if(preview) {
+          this.sendPreview(preview);
+        }
       }
     }
   };
@@ -2314,6 +2229,35 @@ export class Game {
     });
   }
 
+  //----Live Preview----------
+  private sendPreview(shape: Shape) {
+    if(this.isStandalone || !this.isSynced) return;
+    this.pendingPreview = shape;
+    if(this.previewTimer !== null) return;
+
+    this.previewTimer = setTimeout(() => {
+      this.previewTimer = null;
+      const latest =  this.pendingPreview;
+      this.pendingPreview = null;
+      if(!latest || this.socket?.readyState !== WebSocket.OPEN) return;
+
+      const msg: PreviewMessage = {
+        type: "shape_preview",
+        shapeId: latest.id,
+        message: JSON.stringify({ shape: latest }),
+        roomId: this.roomId,
+        clientId: this.cleintId,
+      };
+      this.socket.send(JSON.stringify(msg));
+    }, PREVIEW_THROTTLE_MS);
+  }
+
+  private cancelPreview() {
+    if(this.previewTimer !== null) clearTimeout(this.previewTimer);
+    this.previewTimer = null;
+    this.pendingPreview = null;
+  }
+
   private connectWebSocket() {
     if (this.isStandalone || !this.token) return;
     // Don't open a second socket if one is already connecting or open
@@ -2343,6 +2287,7 @@ export class Game {
       const message = JSON.parse(event.data);
       if (message.type == "chat") {
         const parsedShape = JSON.parse(message.message);
+        const hadPreview = this.remotePreviews.delete(parsedShape.shape.id);
         // the server echoes our own new shapes back to us too, and we already pushed
         // them locally when creating — skip anything we already have by id
         if (
@@ -2351,9 +2296,14 @@ export class Game {
         ) {
           this.existingShapes.push(parsedShape.shape);
           this.clearCanvas();
+        } else if(hadPreview) {
+          this.clearCanvas();
         }
       } else if (message.type === "shape_update") {
         const parsed = JSON.parse(message.message);
+        // the final position arrived, so the live preview of this drag is done
+        const hadPreview = this.remotePreviews.delete(message.shapeId);
+        let redrawn = false;
         if (isKnownShape(parsed.shape)) {
           const index = this.existingShapes.findIndex(
             (s) => s.id === message.shapeId
@@ -2361,12 +2311,18 @@ export class Game {
           if (index !== -1) {
             this.existingShapes[index] = parsed.shape;
             this.clearCanvas();
+            redrawn = true;
           }
         }
+        // shape no longer here (deleted locally): still redraw so the leftover preview disappears
+        if (hadPreview && !redrawn) this.clearCanvas();
       } else if (message.type === "shape_delete") {
+        // outside the index check: a preview of a shape we don't have must go too
+        const hadPreview = this.remotePreviews.delete(message.shapeId);
         const index = this.existingShapes.findIndex(
           (s) => s.id === message.shapeId
         );
+        if (index === -1 && hadPreview) this.clearCanvas();
         if (index !== -1) {
           this.existingShapes.splice(index, 1);
           if (this.selectedShapeIndex === index) {
@@ -2380,6 +2336,19 @@ export class Game {
           }
           this.clearCanvas();
         }
+      } else if(message.type === "shape_preview") {
+        const parsed = JSON.parse(message.message);
+        const selected = this.selectedShapeIndex !== null ? this.existingShapes[this.selectedShapeIndex]: null;
+        const iAmDragging = this.clicked && selected?.id === message.shapeId;
+        if(message.clientId !== this.cleintId &&
+        !iAmDragging && isKnownShape(parsed.shape)
+        ) {
+          this.remotePreviews.set(message.shapeId, { shape: parsed.shape, receivedAt: Date.now( )})
+          // While we're drawing a new shape, mouseMoveHandler paints it after its own clearCanvas,
+          // so redrawing here would wipe it until our next mouse move. Skip; our next move redraws
+          // and picks this preview up.
+          if (!this.isDrawingNewShape()) this.clearCanvas();
+        } 
       } else if (message.type === "existing_shapes") {
         const serverShapes = (message.messages as StoredShapeRow[])
           .map(toShape)
@@ -2392,6 +2361,7 @@ export class Game {
             : null;
 
         this.existingShapes = shapes;
+        this.remotePreviews.clear(); // a fresh sync: any preview from before it is out of date
 
         const newIndex = selectedId
           ? shapes.findIndex((s) => s.id === selectedId)
@@ -2426,6 +2396,8 @@ export class Game {
       this.isConnected = false;
       this.isSynced = false;
       this.onConnectionChange?.(false);
+      // no updates can arrive to remove previews while disconnected, so drop them now
+      this.remotePreviews.clear();
       if (this.destroyed) return;
       if (this.accessLost) return; // reconnecting would only be refused again
 
@@ -2473,5 +2445,164 @@ export class Game {
       // were offline, so it's skipped (deleting wins over your edit)
     }
     return result;
+  }
+
+  private buildShape(endX: number, endY: number, id: string): Shape | null {
+    const width = endX - this.startX;
+    const height = endY - this.startY;
+    const selectedTool = this.selectedTool;
+    // const newShapeId = crypto.randomUUID();
+    let shape: Shape | null = null;
+    if (selectedTool === "rect") {
+      shape = {
+        id: id,
+        rotation: 0,
+        strokeColour: this.currentStrokeColour,
+        strokeWidth: this.currentStrokeWidth,
+        strokeStyle: this.currentStrokeStyle,
+        bgFill: this.currentBgFill,
+        strokeEdge: this.currentStrokeEdge,
+        type: "rect",
+        sloppiness: this.currentSloppiness,
+        seed: this.previewSeed, // same seed as the preview, so the wobble doesn't jump on release
+        x: this.startX,
+        y: this.startY,
+        height,
+        width,
+      };
+    } else if (selectedTool === "circle") {
+      const dx = endX - this.startX; // difference between the the mouse movement started and the current mouse position in x-axis
+      const dy = endY - this.startY;
+
+      const calradiusX = Math.abs(dx / 2); // cal. radius of x
+      const calradiusY = Math.abs(dy / 2); // cal. radius of y
+      shape = {
+        id: id,
+        rotation: 0,
+        strokeColour: this.currentStrokeColour,
+        strokeWidth: this.currentStrokeWidth,
+        strokeStyle: this.currentStrokeStyle,
+        strokeEdge: this.currentStrokeEdge,
+        bgFill: this.currentBgFill,
+        type: "circle",
+        sloppiness: this.currentSloppiness,
+        seed: this.previewSeed, // same seed as the preview, so the wobble doesn't jump on release
+        x: this.startX + dx / 2,
+        y: this.startY + dy / 2,
+        radiusX: calradiusX,
+        radiusY: calradiusY,
+      };
+    } else if (selectedTool === "line") {
+      shape = {
+        id: id,
+        rotation: 0,
+        strokeColour: this.currentStrokeColour,
+        strokeWidth: this.currentStrokeWidth,
+        strokeStyle: this.currentStrokeStyle,
+        type: "line",
+        sloppiness: this.currentSloppiness,
+        seed: this.previewSeed, // same seed as the preview, so the wobble doesn't jump on release
+        startX: this.startX,
+        startY: this.startY,
+        endX,
+        endY,
+      };
+    } else if (selectedTool === "triangle") {
+      const triSide = Math.max(Math.abs(width), Math.abs(height));
+      const triHeight = (triSide * Math.sqrt(3)) / 2;
+      const triX = width < 0 ? this.startX - triSide : this.startX;
+      const triY = height < 0 ? this.startY - triHeight : this.startY;
+      shape = {
+        id: id,
+        rotation: 0,
+        strokeColour: this.currentStrokeColour,
+        strokeWidth: this.currentStrokeWidth,
+        strokeStyle: this.currentStrokeStyle,
+        bgFill: this.currentBgFill,
+        strokeEdge: this.currentStrokeEdge,
+        type: "triangle",
+        sloppiness: this.currentSloppiness,
+        seed: this.previewSeed, // same seed as the preview, so the wobble doesn't jump on release
+        x: triX,
+        y: triY,
+        side: triSide,
+      };
+    } else if (
+      selectedTool === "pencil" &&
+      this.currentPencilStroke.length > 1
+    ) {
+      shape = {
+        id: id,
+        rotation: 0,
+        strokeColour: this.currentStrokeColour,
+        strokeWidth: this.currentStrokeWidth,
+        strokeStyle: this.currentStrokeStyle,
+        bgFill: this.currentBgFill,
+        type: "pencil",
+        points: this.currentPencilStroke,
+      };
+      // this.currentPencilStroke = [];
+    } else if (selectedTool === "diamond") {
+      const dx = endX - this.startX;
+      const dy = endY - this.startY;
+
+      // center of the diamond from where the drag happens
+      const cx = this.startX + dx / 2;
+      const cy = this.startY + dy / 2;
+
+      const width = Math.abs(dx);
+      const height = Math.abs(dy);
+      shape = {
+        id: id,
+        rotation: 0,
+        strokeColour: this.currentStrokeColour,
+        strokeWidth: this.currentStrokeWidth,
+        strokeStyle: this.currentStrokeStyle,
+        bgFill: this.currentBgFill,
+        strokeEdge: this.currentStrokeEdge,
+        type: "diamond",
+        sloppiness: this.currentSloppiness,
+        seed: this.previewSeed, // same seed as the preview, so the wobble doesn't jump on release
+        x: cx,
+        y: cy,
+        width: width,
+        height: height,
+      };
+    } else if (selectedTool === "arrow") {
+      shape = {
+        id: id,
+        rotation: 0,
+        strokeColour: this.currentStrokeColour,
+        strokeWidth: this.currentStrokeWidth,
+        strokeStyle: this.currentStrokeStyle,
+        type: "arrow",
+        sloppiness: this.currentSloppiness,
+        seed: this.previewSeed, // same seed as the preview, so the wobble doesn't jump on release
+        x: this.startX,
+        y: this.startY,
+        toX: endX,
+        toY: endY,
+      };
+    }
+    return shape;
+  }
+
+  // if sender closed their tab mid-drag
+  private sweepStalePreviews = () => {
+    const now = Date.now();
+    let removed = false;
+    this.remotePreviews.forEach((p, id) => {
+      if (now - p.receivedAt > PREVIEW_STALE_MS) {
+        this.remotePreviews.delete(id); // deleting inside Map.forEach is safe
+        removed = true;
+      }
+    });
+    if (removed && !this.isDrawingNewShape()) this.clearCanvas();
+  };
+
+  // true while the mouse is down with a shape tool: the in-progress shape exists only on the
+  // canvas pixels (painted by mouseMoveHandler), not in any state clearCanvas redraws from
+  private isDrawingNewShape() {
+    return this.clicked && DRAW_TOOLS.includes(this.selectedTool);
   }
 }

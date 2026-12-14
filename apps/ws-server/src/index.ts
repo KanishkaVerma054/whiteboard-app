@@ -303,6 +303,20 @@ async function main() {
         }
       }
 
+      if(parsedData.type === "shape_preview") {
+        const roomId = String(parsedData.roomId);
+        if(!isMember(roomId)) return;
+        if(!parsedData.shapeId || typeof parsedData.message !== "string") return;
+
+        await broadcaster.publish(roomId, {
+          type: "shape_preview",
+          shapeId: parsedData.shapeId,
+          message: parsedData.message,
+          roomId,
+          clientId: parsedData.clientId,
+        })
+      }
+
       if (parsedData.type === "shape_delete") {
         const roomId = String(parsedData.roomId);
         if (!isMember(roomId)) return;

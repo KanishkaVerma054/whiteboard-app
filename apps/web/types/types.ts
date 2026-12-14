@@ -1,3 +1,5 @@
+import { Tool } from "@/components/Toolbar";
+
 export const CANVAS_STORAGE_KEY = "simple_canvas_key"
 export const VIEWPORT_SECRET_KEY = "canvas_viewport"
 export const HANDLE_SCREEN_SIZE = 8; // px, kept constant on screen regardless of zoom
@@ -77,3 +79,17 @@ export type StoredShapeRow = {message: string; shapeId: string | null};
 
 //-------------Standalone canvas-------------
 export const STANDALONE_ROOM_ID = "standalone";
+
+//--------------Live drag previews------------------------
+export type PreviewMessage = {
+    type:"shape_preview";
+    shapeId: string;
+    message: string;
+    roomId: string;
+    clientId: string;
+}
+
+export const PREVIEW_THROTTLE_MS = 50; // at most 20 previews a second per user
+export const PREVIEW_STALE_MS = 3000; // a preview not refreshed for this long is removed
+
+export const DRAW_TOOLS: Tool[] = ["rect", "circle", "line", "triangle", "diamond", "arrow", "pencil"];
