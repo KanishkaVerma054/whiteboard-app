@@ -396,7 +396,6 @@ export class Game {
       | "pencil"
       | "rect"
       | "line"
-      | "triangle"
       | "diamond"
       | "arrow"
       | "grab"
@@ -630,8 +629,8 @@ export class Game {
           this.ctx.ellipse(
             shape.x,
             shape.y,
-            shape.radiusX,
-            shape.radiusY,
+            Math.abs(shape.radiusX),
+            Math.abs(shape.radiusY),
             0, // here 0 is the rotation of the ellipse
             0, // here 0 is the rotation of the ellipse
             Math.PI * 2
@@ -1031,36 +1030,6 @@ export class Game {
           this.ctx.lineTo(curX, curY);
           this.ctx.stroke();
         }
-      } else if (selectedTool === "triangle") {
-        const side = Math.max(Math.abs(width), Math.abs(height));
-        const triangleHeight = (side * Math.sqrt(3)) / 2;
-        const triX = width < 0 ? this.startX - side : this.startX;
-        const triY = height < 0 ? this.startY - triangleHeight : this.startY;
-        const vertices = [
-          { x: triX + side / 2, y: triY },
-          { x: triX, y: triY + triangleHeight },
-          { x: triX + side, y: triY + triangleHeight },
-        ];
-        let radius = 0;
-        if (this.currentStrokeEdge === "round") {
-          radius = Math.max(0, Math.min(side / 20, triangleHeight / 2));
-        }
-        if (this.currentSloppiness !== "architect") {
-          this.drawShape({
-            ...this.previewBase(),
-            type: "triangle",
-            x: triX,
-            y: triY,
-            side,
-            bgFill: this.currentBgFill,
-            strokeEdge: this.currentStrokeEdge,
-          });
-        } else {
-          this.ctx.beginPath();
-          this.tracePolygonPath(vertices, radius);
-          this.ctx.fill();
-          this.ctx.stroke();
-        }
       } else if (selectedTool === "pencil") {
         this.currentPencilStroke.push({ x: curX, y: curY });
         this.ctx.beginPath();
@@ -1153,14 +1122,26 @@ export class Game {
             width: Math.abs(localPoint.x - anchor.x),
             height: Math.abs(localPoint.y - anchor.y),
           };
-          const box = SelectionLogic.getPaddedBox(
+          const unpadded = SelectionLogic.getPaddedBox(
             paddedBox,
             -(SELECTION_PADDING / this.scale)
           );
+          // un-padding subtracts 2×padding from each side, so dragging the handle to within
+          // one padding of the anchor would yield a negative width/height (→ negative
+          // ellipse radius, inverted rect, etc.) — clamp the size at 0
+          const box = {
+            ...unpadded,
+            width: Math.max(0, unpadded.width),
+            height: Math.max(0, unpadded.height),
+          };
           this.existingShapes[this.selectedShapeIndex] =
             SelectionLogic.applyBoundingBox(
               this.existingShapes[this.selectedShapeIndex],
-              box
+              box,
+              {
+                anchorRight: anchor.x > localPoint.x,
+                anchorBottom: anchor.y > localPoint.y,
+              }
             );
         } else if (this.isDraggingShape && this.selectedShapeIndex !== null) {
           const dx = curX - this.startX;
@@ -2628,26 +2609,6 @@ export class Game {
         startY: this.startY,
         endX,
         endY,
-      };
-    } else if (selectedTool === "triangle") {
-      const triSide = Math.max(Math.abs(width), Math.abs(height));
-      const triHeight = (triSide * Math.sqrt(3)) / 2;
-      const triX = width < 0 ? this.startX - triSide : this.startX;
-      const triY = height < 0 ? this.startY - triHeight : this.startY;
-      shape = {
-        id: id,
-        rotation: 0,
-        strokeColour: this.currentStrokeColour,
-        strokeWidth: this.currentStrokeWidth,
-        strokeStyle: this.currentStrokeStyle,
-        bgFill: this.currentBgFill,
-        strokeEdge: this.currentStrokeEdge,
-        type: "triangle",
-        sloppiness: this.currentSloppiness,
-        seed: this.previewSeed, // same seed as the preview, so the wobble doesn't jump on release
-        x: triX,
-        y: triY,
-        side: triSide,
       };
     } else if (
       selectedTool === "pencil" &&

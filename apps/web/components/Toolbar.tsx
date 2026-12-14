@@ -10,13 +10,12 @@ import {
   MousePointer2,
   Pencil,
   Square,
-  Triangle,
   Type,
 } from "lucide-react";
 
-export type Tool = "circle" | "rect" | "pencil" | "line" | "triangle" | "diamond" | "arrow" | "grab" | "select" | "text" | "eraser";
+export type Tool = "circle" | "rect" | "pencil" | "line" | "diamond" | "arrow" | "grab" | "select" | "text" | "eraser";
 
-type ShapeTool = "rect" | "circle" | "triangle" | "diamond" | "line";
+type ShapeTool = "rect" | "circle" | "diamond" | "line";
 
 const ICON = "h-[18px] w-[18px]";
 
@@ -34,7 +33,6 @@ const MAIN_TOOLS: { tool: Tool; label: string; icon: ReactNode }[] = [
 const SHAPE_TOOLS: { tool: ShapeTool; label: string; icon: ReactNode }[] = [
   { tool: "rect", label: "Rectangle", icon: <Square className={ICON} /> },
   { tool: "circle", label: "Ellipse", icon: <Circle className={ICON} /> },
-  { tool: "triangle", label: "Triangle", icon: <Triangle className={ICON} /> },
   { tool: "diamond", label: "Diamond", icon: <Diamond className={ICON} /> },
   { tool: "line", label: "Line", icon: <Minus className={ICON} /> },
 ];

@@ -163,6 +163,11 @@ export class SelectionLogic {
     return this.getHandlePositions(box)[OPPOSITE_HANDLE[handle]];
   }
 
+  // Side of the smallest equilateral triangle covering a width×height drag in both axes.
+  static triangleSideFor(width: number, height: number): number {
+    return Math.max(Math.abs(width), (Math.abs(height) * 2) / Math.sqrt(3));
+  }
+
   static translateShape(shape: Shape, dx: number, dy: number): Shape {
     switch (shape.type) {
       case "rect":
@@ -196,7 +201,13 @@ export class SelectionLogic {
   }
 
   // Inverse of getBoundingBox: rewrites a shape's geometry to fit a new box.
-  static applyBoundingBox(shape: Shape, box: BoundingBox): Shape {
+  // `flip` says which side the fixed (anchor) corner is on — only the triangle needs it,
+  // because it can't stretch freely and so must grow away from the anchor, not from box.x/y.
+  static applyBoundingBox(
+    shape: Shape,
+    box: BoundingBox,
+    flip: { anchorRight: boolean; anchorBottom: boolean } = { anchorRight: false, anchorBottom: false }
+  ): Shape {
     switch (shape.type) {
       case "rect":
         return { ...shape, x: box.x, y: box.y, width: box.width, height: box.height };
@@ -208,11 +219,17 @@ export class SelectionLogic {
           radiusX: box.width / 2,
           radiusY: box.height / 2,
         };
-      case "triangle":
-        // triangle only has one size field (equilateral side) so width/height
-        // can't move independently — match the larger drag distance, same as
-        // how the triangle tool itself derives `side` on creation
-        return { ...shape, x: box.x, y: box.y, side: Math.max(box.width, box.height) };
+      case "triangle": {
+        // triangle only has one size field (equilateral side), so width/height can't move
+        // independently. Its height is side·√3/2, not side, so convert the box height back
+        // to a side before comparing — otherwise vertical drags lag the cursor by ~13%.
+        const side = this.triangleSideFor(box.width, box.height);
+        const triHeight = (side * Math.sqrt(3)) / 2;
+        // grow away from the fixed corner so the anchor stays put
+        const x = flip.anchorRight ? box.x + box.width - side : box.x;
+        const y = flip.anchorBottom ? box.y + box.height - triHeight : box.y;
+        return { ...shape, x, y, side };
+      }
       case "diamond":
         return {
           ...shape,

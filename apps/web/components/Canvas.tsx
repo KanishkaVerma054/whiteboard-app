@@ -247,7 +247,7 @@ const Canvas = ({
         className="fixed bottom-4 right-4 flex h-10 items-center gap-2 rounded-lg bg-neutral-800/50 px-3.5 text-sm font-medium text-neutral-300 opacity-70 transition hover:bg-neutral-800 hover:text-white hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-indigo-500 select-none"
       >
         <Pencil className="h-4 w-4" />
-        Made with thinkdraw
+         thinkdraw
       </Link>
       {roomId !== null && (
         <button

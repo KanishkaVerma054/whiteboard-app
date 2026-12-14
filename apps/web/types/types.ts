@@ -92,7 +92,7 @@ export type PreviewMessage = {
 export const PREVIEW_THROTTLE_MS = 50; // at most 20 previews a second per user
 export const PREVIEW_STALE_MS = 3000; // a preview not refreshed for this long is removed
 
-export const DRAW_TOOLS: Tool[] = ["rect", "circle", "line", "triangle", "diamond", "arrow", "pencil"];
+export const DRAW_TOOLS: Tool[] = ["rect", "circle", "line", "diamond", "arrow", "pencil"];
 
 //--------------Live cursors------------------------
 export const CURSOR_THROTTLE_MS = 50; // at most ~20 cursor updates a second per user
