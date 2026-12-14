@@ -16,6 +16,8 @@ COPY packages/db packages/db
 COPY packages/common packages/common
 COPY packages/backend-common packages/backend-common
 COPY packages/typescript-config packages/typescript-config
+COPY packages/redis packages/redis
+
 COPY apps/http-server apps/http-server
 
 RUN pnpm install --frozen-lockfile --filter http-server...
@@ -35,6 +37,7 @@ COPY packages/db/package.json packages/db/package.json
 COPY packages/common/package.json packages/common/package.json
 COPY packages/backend-common/package.json packages/backend-common/package.json
 COPY packages/typescript-config/package.json packages/typescript-config/package.json
+COPY packages/redis/package.json packages/redis/package.json
 COPY apps/http-server/package.json apps/http-server/package.json
 
 #
@@ -48,6 +51,7 @@ RUN npm install -g pnpm@12.21.0 \
 COPY --from=builder /home/server/packages/db/src packages/db/src
 COPY --from=builder /home/server/packages/common/src packages/common/src
 COPY --from=builder /home/server/packages/backend-common/src packages/backend-common/src
+COPY --from=builder /home/server/packages/redis/src packages/redis/src
 COPY --from=builder /home/server/apps/http-server/dist apps/http-server/dist
 
 WORKDIR /home/server/apps/http-server
