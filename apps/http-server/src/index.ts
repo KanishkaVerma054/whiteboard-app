@@ -15,7 +15,7 @@ import cors from "cors";
 import crypto from "node:crypto";
 
 
-const PORT = Number(process.env.PORT ?? 3001);
+const PORT = Number(process.env.PORT) || 3001;
 
 const app = express();
 app.use(express.json());
@@ -467,7 +467,11 @@ async function getOwnedRoom(req: express.Request, res: express.Response) {
 
 async function main() {
   await connectRedis();
-  const server = app.listen(PORT, () => {
+  const server = app.listen(PORT, (err) => {
+    if (err) {
+      console.error("http-server failed to start:", err);
+      process.exit(1);
+    }
     console.log(`http-server listening on :${PORT}`);
   });
 

@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "build": "tsc -b",
-    "start": "node ./dist/index.js",
+    "start": "node --env-file-if-exists=.env ./dist/index.js",
     "start:a":"PORT=3001 node ./dist/index.js",
     "dev": "npm run build && npm run start"
   },

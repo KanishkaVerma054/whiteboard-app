@@ -4,7 +4,8 @@ import { JWT_SECRET } from "@repo/backend-common/config";
 import { prismaClient } from "@repo/db/client";
 import { RoomBroadcaster } from "./RoomBroadcaster.ts";
 
-const PORT = Number(process.env.PORT ?? 4000);
+const PORT = Number(process.env.PORT) || 4000;
+
 const broadcaster = new RoomBroadcaster(broadcastLocal, handleControl);
 
 type Role = "owner" | "guest";
@@ -37,7 +38,6 @@ const checkUser = (token: string): string | null => {
   } catch (e) {
     return null;
   }
-  return null;
 };
 
 function broadcastLocal(roomId: string, payload: object) {
@@ -90,6 +90,15 @@ async function main() {
       user.ws.ping();
     }
   }, HEARTBEAT_MS);
+
+  wss.on("listening", () => {
+    console.log(`ws-server listening on :${PORT}`)
+  });
+
+  wss.on("error", (err) => {
+    console.error("ws-server failed to start:", err);
+    process.exit(1);
+  });
 
   wss.on("close", () => clearInterval(heartbeat));
 
@@ -430,8 +439,6 @@ async function main() {
       }
     });
   });
-
-  console.log(`ws-server listening on port :${PORT}`);
 }
 
 main().catch((err) => {
