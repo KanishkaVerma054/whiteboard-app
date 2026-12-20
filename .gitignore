@@ -37,3 +37,5 @@ yarn-error.log*
 *.pem
 
 CLAUDE.md
+
+infra/k8s

@@ -32,6 +32,7 @@ services:
       - DATABASE_URL
       - JWT_SECRET
       - REDIS_URL
+      - ALLOWED_ORIGIN
     ports:
       - "3001:3001"
     depends_on:
