@@ -1,0 +1,11 @@
+controller:
+  replicaCount: 2
+  ingressClass:
+    name: nginx
+    setAsDefaultIngress: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
