@@ -1,0 +1,22 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pg
+  namespace: data
+spec:
+  instances: 1
+  storage:
+    size: 10Gi
+    storageClass: civo-volume
+  bootstrap:
+    initdb:
+      database: whiteboard
+      owner: whiteboard
+      secret:
+        name: pg-whiteboard-credentials
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      memory: 1Gi
