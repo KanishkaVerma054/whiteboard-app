@@ -102,33 +102,6 @@ async function main() {
 
   wss.on("close", () => clearInterval(heartbeat));
 
-  let shuttingDown = false;
-
-  const shutdown = async (signal: string) => {
-    if(shuttingDown) return;
-    shuttingDown = true;
-    console.log(`${signal} received, shutting down...`);
-
-    setTimeout(() => process.exit(1), 10_000).unref();
-
-    clearInterval(heartbeat);
-    wss.close();
-
-    const closing = [...users];
-
-    closing.forEach((u) => u.ws.close(1001, "Server restarting"));
-
-    await Promise.allSettled(closing.map((u) => u.chain));
-
-    await broadcaster.close();
-    await prismaClient.$disconnect();
-    console.log("shutdown complete");
-    process.exit(0);
-  }
-
-  process.on("SIGTERM", () => shutdown("SIGTERM"));
-  process.on("SIGINT", () => shutdown("SIGINT"));
-
   wss.on("connection", function connection(ws, request) {
     const url = request.url;
     if (!url) {
@@ -441,7 +414,8 @@ async function main() {
   });
 }
 
-main().catch((err) => {
+main().catch(async (err) => {
   console.error("ws-server failed to start:", err);
+  await prismaClient.$disconnect();
   process.exit(1);
 });

@@ -331,9 +331,6 @@ app.delete("/room/:roomId", middleware, async (req: Request, res: Response) => {
 // same format the client accepts: <20 hex>,<22 base64url>
 const SHARE_ID_RE = /^[0-9a-f]{20},[A-Za-z0-9_-]{22}$/;
 
-// Share link → room id. Links are /canvas#room=<shareId> with no room number, so a guest's
-// client asks which room the link belongs to. POST body, not the URL, so the shareId never
-// lands in server logs. The room id isn't secret: join_room still checks the shareId.
 app.post("/share/resolve", middleware, async (req: Request, res: Response) => {
   const shareId = req.body?.shareId;
   if (typeof shareId !== "string" || !SHARE_ID_RE.test(shareId)) {
@@ -342,13 +339,11 @@ app.post("/share/resolve", middleware, async (req: Request, res: Response) => {
   }
 
   try {
-    // shareId is @unique, so this uses its index
     const room = await prismaClient.room.findUnique({
       where: { shareId },
       select: { id: true },
     });
     if (!room) {
-      // never existed, or the owner pressed Stop
       res.status(404).json({ message: "This link is invalid or the session has ended" });
       return;
     }
@@ -472,35 +467,17 @@ async function getOwnedRoom(req: express.Request, res: express.Response) {
 
 async function main() {
   await connectRedis();
-  const server = app.listen(PORT, (err) => {
+  app.listen(PORT, (err) => {
     if (err) {
       console.error("http-server failed to start:", err);
       process.exit(1);
     }
     console.log(`http-server listening on :${PORT}`);
   });
-
-  let shuttingDown = false;
-  const shutdown = (signal: string) => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    console.log(`${signal} received, shutting down...`);
-
-    setTimeout(() => process.exit(1), 10_000).unref();
-
-    server.close(async () => {
-      await prismaClient.$disconnect();
-      await redis.close();
-      console.log("shutdown complete");
-      process.exit(0);
-    });
-  };
-
-  process.on("SIGTERM", () => shutdown("SIGTERM"));
-  process.on("SIGINT", () => shutdown("SIGINT"));
 }
 
-main().catch((err) => {
-    console.error("ws-server failed to start:", err);
-    process.exit(1);
+main().catch(async (err) => {
+  console.error("http-server failed to start:", err);
+  await prismaClient.$disconnect();
+  process.exit(1);
 });
