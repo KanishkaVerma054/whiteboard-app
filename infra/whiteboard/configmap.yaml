@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: whiteboard-config
+  namespace: whiteboard
+data:
+  ALLOWED_ORIGIN: https://draw.devadept.tech
