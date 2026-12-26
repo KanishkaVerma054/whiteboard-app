@@ -10,6 +10,7 @@ on:
       - "docker/Dockerfile.web"
       - "pnpm-lock.yaml"
       - ".github/workflows/web.yaml"
+  workflow_dispatch:
 jobs:
   build:
     runs-on: ubuntu-latest

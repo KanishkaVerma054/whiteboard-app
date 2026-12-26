@@ -8,6 +8,7 @@ on:
       - "docker/Dockerfile.ws-server"
       - "pnpm-lock.yaml"
       - ".github/workflows/ws.yaml"
+  workflow_dispatch:
 jobs:
   build:
     runs-on: ubuntu-latest
