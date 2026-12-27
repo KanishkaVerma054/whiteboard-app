@@ -22,7 +22,7 @@ spec:
     spec:
       containers:
         - name: http-server
-          image: kanishka054/whiteboard:http-server-dc4d0e75960344e112474e00dc6cd89dcbbf70b7
+          image: kanishka054/whiteboard:http-server-3e87af18bb1f994cfe9ad83af5ebe94cbc280de9
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
