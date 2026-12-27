@@ -1,5 +1,5 @@
-import { ReactNode } from "react";
-import { AlignCenter, AlignLeft, AlignRight, CaseSensitive, CodeXml, Pencil } from "lucide-react";
+import { ReactNode, useState } from "react";
+import { AlignCenter, AlignLeft, AlignRight, CaseSensitive, CodeXml, Palette, Pencil } from "lucide-react";
 import {
   BG_FILLS,
   DEFAULT_BG_FILL,
@@ -39,7 +39,9 @@ const TEXT_ALIGN_ICONS: Record<TextAlign, ReactNode> = {
   right: <AlignRight className="w-4 h-4" />,
 };
 
-// top-right style panel for the selected shape / current tool / open text editor
+// top-right style panel for the selected shape / current tool / open text editor.
+// Below md it would cover most of the canvas, so it opens from a palette button as a card above the
+// toolbar (CollabyDraw's MobileCommandBar idea)
 export function PropertiesPanel({
   panel,
   onFontFamilyChange,
@@ -63,12 +65,32 @@ export function PropertiesPanel({
   onStrokeEdgeChange: (e: StrokeEdge) => void;
   onSloppinessChange: (s: Sloppiness) => void;
 }) {
+  const [open, setOpen] = useState(false); // small screens only; from md up the panel always shows
+  // deselecting closes it, so the next selection doesn't start half covered
+  if (!panel && open) setOpen(false);
+
   if (!panel) return null;
   const text = panel.text;
   return (
+    <>
+    <button
+      type="button"
+      title="Styles"
+      aria-label="Styles"
+      aria-expanded={open}
+      onClick={() => setOpen((o) => !o)}
+      onMouseDown={(e) => e.preventDefault()} // keep the text editor focused, like the panel below
+      className={`fixed right-4 bottom-[calc(5.25rem+var(--keyboard-inset,0px))] flex h-9 w-10 items-center justify-center rounded-lg text-white select-none md:hidden ${
+        open ? "bg-indigo-500" : "bg-neutral-800"
+      }`}
+    >
+      <Palette className="h-5 w-5" />
+    </button>
     <div
       // pinned top-right below the Share button(s), like tldraw's style panel; bg = tldraw's dark --color-panel
-      className="fixed top-16 right-4 flex max-h-[calc(100vh-8rem)] w-fit flex-col gap-1.5 overflow-y-auto rounded-lg border border-white/5 bg-[hsl(235,6.8%,13.5%)] p-3 text-white shadow-lg shadow-black/40"
+      className={`fixed right-4 z-10 overflow-y-auto overscroll-contain rounded-lg border border-white/5 bg-[hsl(235,6.8%,13.5%)] p-3 text-white shadow-lg shadow-black/40 max-md:bottom-[calc(8.25rem+var(--keyboard-inset,0px))] max-md:max-h-[max(8rem,calc(100dvh-13rem-var(--keyboard-inset,0px)))] max-md:grid-cols-[auto_auto] max-md:items-center max-md:gap-x-4 max-md:gap-y-2 md:top-16 md:flex md:max-h-[calc(100dvh-8rem)] md:w-fit md:flex-col md:gap-1.5 ${
+        open ? "max-md:grid" : "max-md:hidden"
+      }`}
       onMouseDown={(e) => e.preventDefault()}
     >
       <span className="text-xs text-gray-400">Stroke</span>
@@ -79,7 +101,7 @@ export function PropertiesPanel({
             title={c}
             onClick={() => onStrokeColorChange(c)}
             style={{ backgroundColor: c }}
-            className={`h-6 w-6 rounded-md border-2 transition-all ${
+            className={`h-8 w-8 rounded-md md:h-6 md:w-6 border-2 transition-all ${
               panel.strokeColor === c ? "border-blue-400 scale-110" : "border-neutral-700"
             }`}
           />
@@ -144,7 +166,7 @@ export function PropertiesPanel({
                     ? { backgroundImage: "repeating-conic-gradient(#555 0% 25%, #333 0% 50%)", backgroundSize: "8px 8px" }
                     : { backgroundColor: c }
                 }
-                className={`h-6 w-6 rounded-md border-2 transition-all ${
+                className={`h-8 w-8 rounded-md md:h-6 md:w-6 border-2 transition-all ${
                   panel.bgFill === c ? "border-blue-400 scale-110" : "border-neutral-700"
                 }`}
               />
@@ -253,5 +275,6 @@ export function PropertiesPanel({
         </>
       )}
     </div>
+    </>
   );
 }

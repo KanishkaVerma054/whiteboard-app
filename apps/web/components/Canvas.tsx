@@ -184,22 +184,43 @@ const Canvas = ({
     }
   };
 
+  // Phones: the on-screen keyboard covers fixed bottom UI instead of resizing the page. Publish its
+  // height as --keyboard-inset, which the toolbar, zoom and style panel add to their `bottom`.
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const root = document.documentElement;
+    const update = () => {
+      const covered = window.innerHeight - vv.height - vv.offsetTop;
+      root.style.setProperty("--keyboard-inset", `${vv.scale > 1.01 ? 0 : Math.max(0, Math.round(covered))}px`);
+    };
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+      root.style.removeProperty("--keyboard-inset");
+    };
+  }, []);
+
   // To update tool when changed
   useEffect(() => {
     game?.setTool(selectedTool);
   }, [selectedTool, game]);
 
   return (
-    <div className="overflow-hidden h-screen relative">
+    <div className="overflow-hidden h-dvh relative">
       <canvas
         ref={canvasRef}
-        className={
+        // touch-none: Game handles every finger gesture itself, the browser must not scroll or zoom
+        className={`block touch-none ${
           selectedTool === "grab"
             ? "cursor-grab"
             : selectedTool === "select"
             ? "cursor-default"
             : "cursor-crosshair"
-        }
+        }`}
         style={selectedTool === "eraser" ? { cursor: ERASER_CURSOR } : undefined}
       ></canvas>
       <EraserTrail isActive={selectedTool === "eraser"}/>
@@ -240,14 +261,19 @@ const Canvas = ({
           </button>
         </div>
       )}
-      {/* faded link back to the home page, like tldraw's "Made with tldraw" corner (standalone and rooms) */}
+      {/* faded link back to the home page, like tldraw's "Made with tldraw" corner (standalone and rooms).
+          Below md the bottom belongs to the toolbar, so it becomes an icon top-left, next to the rooms
+          button when there is one */}
       <Link
         href="/"
         title="Go to the thinkdraw home page"
-        className="fixed bottom-4 right-4 flex h-10 items-center gap-2 rounded-lg bg-neutral-800/50 px-3.5 text-sm font-medium text-neutral-300 opacity-70 transition hover:bg-neutral-800 hover:text-white hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-indigo-500 select-none"
+        aria-label="thinkdraw home page"
+        className={`fixed flex h-9 items-center gap-2 rounded-lg bg-neutral-800/50 px-2.5 max-md:top-4 md:bottom-4 md:right-4 md:h-10 md:px-3.5 ${
+          roomId === null ? "max-md:left-4" : "max-md:left-16"
+        } text-sm font-medium text-neutral-300 opacity-70 transition hover:bg-neutral-800 hover:text-white hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-indigo-500 select-none`}
       >
         <Pencil className="h-4 w-4" />
-         thinkdraw
+        <span className="max-md:hidden">thinkdraw</span>
       </Link>
       {roomId !== null && (
         <button

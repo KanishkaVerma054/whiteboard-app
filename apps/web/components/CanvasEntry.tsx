@@ -74,7 +74,7 @@ const CanvasEntry = () => {
 
   if (resolved.roomId === null) {
     return (
-      <div className="flex h-screen flex-col items-center justify-center gap-4 bg-neutral-950 text-white select-none">
+      <div className="flex h-dvh flex-col items-center justify-center gap-4 bg-neutral-950 px-6 text-center text-white select-none">
         <p className="text-lg">{resolved.error}</p>
         <button
           className="rounded-lg bg-neutral-800 px-4 py-2 hover:bg-neutral-700"

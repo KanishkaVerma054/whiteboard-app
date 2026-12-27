@@ -46,7 +46,8 @@ export function NavActions() {
   const openAuth = useContext(OpenAuthContext);
   return (
     <div className="flex items-center gap-1.5 sm:gap-2">
-      <Link href="/canvas" className={primary}>
+      {/* the hero's own "Try now" is right below on a phone, so the nav keeps only the account buttons */}
+      <Link href="/canvas" className={`${primary} max-sm:hidden`}>
         Try now
       </Link>
       {signedIn ? (
@@ -58,7 +59,7 @@ export function NavActions() {
           <button type="button" onClick={() => openAuth("signin")} className={quiet}>
             Sign in
           </button>
-          <button type="button" onClick={() => openAuth("signup")} className={`${outline} hidden sm:inline-flex`}>
+          <button type="button" onClick={() => openAuth("signup")} className={`${outline} max-[24rem]:hidden`}>
             Sign up
           </button>
         </>
@@ -71,7 +72,7 @@ export function HeroActions() {
   const signedIn = useSignedIn();
   const openAuth = useContext(OpenAuthContext);
   return (
-    <div className="flex flex-wrap items-center gap-3">
+    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
       <Link href="/canvas" className={`${primary} h-12 px-6 text-base`}>
         Try now
       </Link>

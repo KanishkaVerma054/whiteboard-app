@@ -20,9 +20,12 @@ export default function DashboardPage() {
   if (!authed) return <div>Loading...</div>;
 
   return (
-    <div className="flex h-screen bg-neutral-950">
-      <RoomsSidebar />
-      <main className="flex-1 flex items-center justify-center text-neutral-500">
+    <div className="flex h-dvh bg-neutral-950">
+      {/* on a phone the room list is the whole page */}
+      <div className="h-full w-full shrink-0 md:w-72">
+        <RoomsSidebar />
+      </div>
+      <main className="hidden flex-1 items-center justify-center px-6 text-center text-neutral-500 md:flex">
         Select a room, or click the pen icon to create one.
       </main>
     </div>

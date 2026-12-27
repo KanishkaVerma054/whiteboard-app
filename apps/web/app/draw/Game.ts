@@ -18,6 +18,12 @@ import {
   FontFamily,
   HANDLE_SCREEN_SIZE,
   HIT_TEST_PADDING,
+  DOUBLE_TAP_DISTANCE,
+  DOUBLE_TAP_MS,
+  TOUCH_HANDLE_SIZE,
+  TOUCH_HIT_PADDING,
+  TOUCH_ROTATE_RADIUS,
+  TOUCH_TAP_SLOP,
   LINE_HEIGHT,
   TEXT_CARET_ROOM,
   MAX_ZOOM,
@@ -223,6 +229,17 @@ export class Game {
   private rotationStartAngle: number = 0;
   private shapeRotationAtStart: number = 0;
   private enableTextArea: HTMLTextAreaElement | null = null;
+
+  // ---- touch (see the "Touch" section below) ----
+  // "draw" = one finger standing in for the mouse; "pinch" = two fingers moving the camera
+  private touchMode: "none" | "draw" | "pinch" = "none";
+  private touchMoved = false; // false until the finger travels past TOUCH_TAP_SLOP (still a tap)
+  private touchStartPos = { x: 0, y: 0 };
+  private pinchLast = { x: 0, y: 0, distance: 0 };
+  private lastTap = { x: 0, y: 0, time: 0 };
+  // the shape as it was before this finger touched it, put back if a second finger lands
+  private touchShapeBefore: Shape | null = null;
+  private isTouchInput = false; // true only while a finger press is hit-tested (bigger targets)
   // world-space box of the text being edited (drawn as a live selection box, tldraw-style)
   private editingBox: { x: number; y: number; width: number; height: number } | null = null;
   // commits the open text editor (set by textEditing) — used when the canvas is clicked mid-edit
@@ -345,6 +362,10 @@ export class Game {
     this.canvas.removeEventListener("wheel", this.mouseWheelHandler);
     this.canvas.removeEventListener("dblclick", this.dblClickHandler);
     this.canvas.removeEventListener("mouseleave", this.mouseLeaveHandler);
+    this.canvas.removeEventListener("touchstart", this.touchStartHandler);
+    this.canvas.removeEventListener("touchmove", this.touchMoveHandler);
+    this.canvas.removeEventListener("touchend", this.touchEndHandler);
+    this.canvas.removeEventListener("touchcancel", this.touchCancelHandler);
     window.removeEventListener("keydown", this.keyDownHandler);
     window.removeEventListener("mouseup", this.finishErasing);
     window.removeEventListener("resize", this.resizeHandler);
@@ -780,6 +801,15 @@ export class Game {
           SELECTION_PADDING / this.scale
         );
         const local = SelectionLogic.toLocalPoint(x, y, box, selected.rotation);
+        // fingers need bigger targets than the 8px squares drawn on screen, but never more than
+        // half the shape's longer side, or a small shape would be all handles and impossible to move
+        const handleHitSize = this.isTouchInput
+          ? Math.max(
+              HANDLE_SCREEN_SIZE,
+              Math.min(TOUCH_HANDLE_SIZE, (Math.max(box.width, box.height) * this.scale) / 2)
+            )
+          : HANDLE_SCREEN_SIZE;
+        const rotateHitRadius = this.isTouchInput ? TOUCH_ROTATE_RADIUS : HANDLE_SCREEN_SIZE;
         const rotateHandlePos = SelectionLogic.getRotateHandlePosition(
           box,
           ROTATE_HANDLE_OFFSET / this.scale
@@ -788,7 +818,7 @@ export class Game {
           local.x - rotateHandlePos.x,
           local.y - rotateHandlePos.y
         );
-        if (distToRotateHandle <= HANDLE_SCREEN_SIZE / this.scale) {
+        if (distToRotateHandle <= rotateHitRadius / this.scale) {
           const cx = box.x + box.width / 2;
           const cy = box.y + box.height / 2;
           this.isRotating = true;
@@ -801,7 +831,7 @@ export class Game {
           box,
           local.x,
           local.y,
-          HANDLE_SCREEN_SIZE / this.scale
+          handleHitSize / this.scale
         );
         if (handle) {
           this.activeHandle = handle;
@@ -816,7 +846,7 @@ export class Game {
         this.existingShapes,
         x,
         y,
-        HIT_TEST_PADDING / this.scale
+        (this.isTouchInput ? TOUCH_HIT_PADDING : HIT_TEST_PADDING) / this.scale
       );
       this.selectedShapeIndex = hitIndex;
       this.isDraggingShape = hitIndex !== null;
@@ -1253,6 +1283,167 @@ export class Game {
     });
     this.canvas.addEventListener("dblclick", this.dblClickHandler);
     this.canvas.addEventListener("mouseleave", this.mouseLeaveHandler);
+    // passive: false so the handlers can preventDefault() (no page scroll, no emulated mouse events)
+    this.canvas.addEventListener("touchstart", this.touchStartHandler, { passive: false });
+    this.canvas.addEventListener("touchmove", this.touchMoveHandler, { passive: false });
+    this.canvas.addEventListener("touchend", this.touchEndHandler, { passive: false });
+    this.canvas.addEventListener("touchcancel", this.touchCancelHandler);
+  }
+
+  //-------------------------------Touch------------------------------
+
+  // One finger is replayed as mouse events (CollabyDraw's approach), so every tool works without
+  // touch-specific code. They're real, bubbling events rather than direct handler calls, because
+  // EraserTrail, finishErasing and the toolbar's popover listen on window/document.
+  // Two fingers pan and zoom, which CollabyDraw doesn't have.
+  private dispatchMouse(type: "mousedown" | "mousemove" | "mouseup" | "dblclick", t: Touch) {
+    this.canvas.dispatchEvent(
+      new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX: t.clientX,
+        clientY: t.clientY,
+        button: 0,
+        buttons: type === "mousedown" || type === "mousemove" ? 1 : 0,
+      })
+    );
+  }
+
+  private measurePinch(touches: TouchList) {
+    const [a, b] = [touches[0], touches[1]];
+    const rect = this.canvas.getBoundingClientRect();
+    return {
+      x: (a.clientX + b.clientX) / 2 - rect.left,
+      y: (a.clientY + b.clientY) / 2 - rect.top,
+      distance: Math.max(1, Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY)),
+    };
+  }
+
+  // targetTouches = fingers on the canvas only, so a thumb resting on the toolbar isn't a pinch
+  touchStartHandler = (e: TouchEvent) => {
+    e.preventDefault();
+    if (e.targetTouches.length >= 2) {
+      // the first finger has already started a stroke or drag: undo it, this is a pinch
+      if (this.touchMode === "draw") this.cancelGesture();
+      this.touchMode = "pinch";
+      this.pinchLast = this.measurePinch(e.targetTouches);
+      return;
+    }
+
+    const t = e.targetTouches[0];
+    this.touchMode = "draw";
+    this.touchMoved = false;
+    this.touchStartPos = { x: t.clientX, y: t.clientY };
+    this.touchShapeBefore = null;
+    // text opens on touchend: iOS only shows the keyboard for a focus() made there
+    if (this.selectedTool === "text") return;
+
+    this.isTouchInput = true;
+    this.dispatchMouse("mousedown", t);
+    this.isTouchInput = false;
+    if (this.selectedShapeIndex !== null) {
+      this.touchShapeBefore = this.existingShapes[this.selectedShapeIndex] ?? null;
+    }
+  };
+
+  touchMoveHandler = (e: TouchEvent) => {
+    e.preventDefault();
+    if (this.touchMode === "pinch") {
+      if (e.targetTouches.length < 2) return; // one finger lifted: wait for the other
+      const last = this.pinchLast;
+      const now = this.measurePinch(e.targetTouches);
+      const newScale = Game.clampScale((this.scale * now.distance) / last.distance);
+      // the world point that was between the fingers stays between them (pan + zoom in one step)
+      this.panX = now.x - ((last.x - this.panX) / this.scale) * newScale;
+      this.panY = now.y - ((last.y - this.panY) / this.scale) * newScale;
+      this.scale = newScale;
+      this.pinchLast = now;
+      this.onScaleChange(this.scale);
+      this.saveViewport();
+      this.requestRedraw();
+      return;
+    }
+    if (this.touchMode !== "draw") return;
+
+    const t = e.targetTouches[0];
+    if (!this.touchMoved) {
+      const { x, y } = this.touchStartPos;
+      // a finger never holds perfectly still; without this every tap would nudge the shape
+      if (Math.hypot(t.clientX - x, t.clientY - y) < TOUCH_TAP_SLOP) return;
+      this.touchMoved = true;
+    }
+    if (this.selectedTool !== "text") this.dispatchMouse("mousemove", t);
+  };
+
+  touchEndHandler = (e: TouchEvent) => {
+    e.preventDefault();
+    if (this.touchMode !== "draw") {
+      if (e.targetTouches.length === 0) this.touchMode = "none";
+      return;
+    }
+    this.touchMode = "none";
+    const t = e.changedTouches[0];
+    const tool = this.selectedTool; // mouseup switches back to "select" after a new shape
+
+    if (tool === "text") {
+      if (this.touchMoved) return;
+      this.dispatchMouse("mousedown", t);
+      this.dispatchMouse("mouseup", t);
+      this.enableTextArea?.focus();
+      return;
+    }
+    if (!this.touchMoved && DRAW_TOOLS.includes(tool)) {
+      this.cancelGesture(); // a tap would leave an invisible zero-size shape behind
+      return;
+    }
+
+    this.dispatchMouse("mouseup", t);
+    this.mouseLeaveHandler(); // no finger, no pointer: hide our cursor for the others
+
+    if (tool !== "select" || this.touchMoved) return;
+    // double tap = double click (edits a text shape)
+    const now = performance.now();
+    const isDoubleTap =
+      now - this.lastTap.time < DOUBLE_TAP_MS &&
+      Math.hypot(t.clientX - this.lastTap.x, t.clientY - this.lastTap.y) < DOUBLE_TAP_DISTANCE;
+    this.lastTap = { x: t.clientX, y: t.clientY, time: isDoubleTap ? 0 : now };
+    if (isDoubleTap) {
+      this.dispatchMouse("dblclick", t);
+      this.enableTextArea?.focus();
+    }
+  };
+
+  // the browser took the touch over (a call, a system gesture)
+  touchCancelHandler = () => {
+    if (this.touchMode === "draw") this.cancelGesture();
+    this.touchMode = "none";
+  };
+
+  // Drops whatever the pressed finger was doing, without saving it. Other clients may have seen
+  // previews of it; those expire by themselves (PREVIEW_STALE_MS).
+  private cancelGesture() {
+    this.clicked = false;
+    this.cancelPreview();
+    this.drawingShapeId = null;
+    this.currentPencilStroke = [];
+    this.activeHandle = null;
+    this.resizeAnchor = null;
+    this.resizeStartBox = null;
+    this.isDraggingShape = false;
+    this.isRotating = false;
+    this.rotationPivot = null;
+    this.eraserMarkedIds.clear();
+
+    const before = this.touchShapeBefore;
+    this.touchShapeBefore = null;
+    if (before) {
+      const i = this.existingShapes.findIndex((s) => s.id === before.id);
+      if (i !== -1) this.existingShapes[i] = before;
+    }
+    // on window, not the canvas: ends EraserTrail's stroke without running mouseUpHandler
+    window.dispatchEvent(new MouseEvent("mouseup"));
+    this.mouseLeaveHandler();
+    this.clearCanvas();
   }
 
   // TODO:-----------Shape Logic...will be moved to saperate file later on----------------

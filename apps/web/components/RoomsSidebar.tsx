@@ -10,6 +10,7 @@ import { createRoom, deleteRoom, errorMessage, listRooms, RoomItem } from "@/lib
 import { buildShareLink, copyToClipboard } from "@/lib/shareLink";
 import { AccountMenu } from "./AccountMenu";
 
+// fills its container; the parent sets the width
 export const RoomsSidebar = ({
   activeRoomId,
   onClose,
@@ -133,7 +134,7 @@ export const RoomsSidebar = ({
   ];
 
   return (
-    <aside className="w-72 h-full bg-neutral-900 text-white border-r border-neutral-800 flex flex-col p-3 select-none">
+    <aside className="w-full h-full bg-neutral-900 text-white border-r border-neutral-800 flex flex-col p-3 select-none">
       {/* header like tldraw's: logo on the left, "new room" (pen-in-square) icon on the right */}
       <div className="flex items-center justify-between px-2 py-2">
         <Link href="/dashboard" className="flex items-center gap-2" onClick={onClose}>
@@ -169,7 +170,7 @@ export const RoomsSidebar = ({
               if (e.key === "Enter") handleCreate();
               if (e.key === "Escape") setShowInput(false);
             }}
-            className="w-full rounded-md bg-neutral-800 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-indigo-500"
+            className="w-full rounded-md bg-neutral-800 px-3 py-2 text-base outline-none md:text-sm focus:ring-1 focus:ring-indigo-500"
           />
         </div>
       )}
@@ -198,18 +199,19 @@ export const RoomsSidebar = ({
                     <Link
                       href={`/canvas/${room.id}`}
                       onClick={onClose}
-                      className="flex flex-1 items-center gap-2 truncate px-3 py-2"
+                      className="flex min-w-0 flex-1 items-center gap-2 truncate px-3 py-2"
                     >
                       {room.shareId && (
                         <span title="Live session" className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
                       )}
                       <span className="truncate">{room.slug}</span>
                     </Link>
-                    <span className="flex items-center gap-1 pr-2 opacity-0 group-hover:opacity-100">
+                    {/* shown on row hover; a touch screen has no hover, so always shown there */}
+                    <span className="flex items-center gap-1 pr-2 opacity-0 focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
                       {room.shareId && (
                         <button
                           title="Copy share link"
-                          className="rounded p-1 hover:bg-neutral-700"
+                          className="rounded p-1 hover:bg-neutral-700 [@media(hover:none)]:p-2"
                           onClick={(e) => handleShare(e, room)}
                         >
                           {copiedId === room.id ? (
@@ -221,7 +223,7 @@ export const RoomsSidebar = ({
                       )}
                       <button
                         title="Delete room"
-                        className="rounded p-1 hover:bg-neutral-700 hover:text-red-400"
+                        className="rounded p-1 hover:bg-neutral-700 hover:text-red-400 [@media(hover:none)]:p-2"
                         onClick={(e) => handleDelete(e, room)}
                       >
                         <Trash2 className="h-4 w-4" />

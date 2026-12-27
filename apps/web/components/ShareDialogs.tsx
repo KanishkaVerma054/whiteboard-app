@@ -76,7 +76,7 @@ export const StartSessionDialog = ({
           placeholder="Room name (3–20 chars)"
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && handleStart()}
-          className="mb-4 w-full rounded-md bg-neutral-800 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-indigo-500"
+          className="mb-4 w-full rounded-md bg-neutral-800 px-3 py-2 text-base outline-none md:text-sm focus:ring-1 focus:ring-indigo-500"
         />
       )}
 
@@ -146,8 +146,8 @@ export const ShareLinkDialog = ({
       <h2 className="mb-6 text-center text-xl font-bold text-indigo-300">Live collaboration</h2>
 
       <p className="mb-2 text-sm font-semibold">Link</p>
-      <div className="mb-6 flex gap-2">
-        <div className="flex-1 truncate rounded-md bg-neutral-800 px-3 py-2 text-sm text-neutral-200 select-text">
+      <div className="mb-6 flex flex-col gap-2 sm:flex-row">
+        <div className="min-w-0 truncate sm:flex-1 rounded-md bg-neutral-800 px-3 py-2 text-sm text-neutral-200 select-text">
           {link}
         </div>
         <button className={primaryButton} onClick={handleCopy} title="Copy link">

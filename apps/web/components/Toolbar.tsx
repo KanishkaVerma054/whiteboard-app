@@ -57,7 +57,7 @@ function ToolButton({
       aria-label={label}
       aria-pressed={active}
       onClick={onClick}
-      className={`flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
+      className={`flex h-10 w-10 min-w-0 items-center justify-center rounded-lg transition-colors ${
         active ? "bg-indigo-500 text-white" : "text-neutral-200 hover:bg-white/10"
       }`}
     >
@@ -107,7 +107,8 @@ export function Toolbar({
   return (
     <div
       ref={rootRef}
-      className="fixed bottom-4 left-1/2 -translate-x-1/2 select-none"
+      // buttons shrink (min-w-0) when the viewport is narrower than the full dock (~355px)
+      className="fixed inset-x-0 bottom-[calc(1rem+var(--keyboard-inset,0px))] z-20 mx-auto w-fit max-w-[calc(100%-1rem)] select-none"
     >
       {shapesOpen && (
         <div className="absolute bottom-full right-0 mb-2 flex gap-1 rounded-xl border border-white/5 bg-[#232329] p-1.5 shadow-lg shadow-black/40">
@@ -145,7 +146,7 @@ export function Toolbar({
           aria-label="More shapes"
           aria-expanded={shapesOpen}
           onClick={() => setShapesOpen((o) => !o)}
-          className={`flex h-10 w-8 items-center justify-center rounded-lg text-neutral-200 transition-colors hover:bg-white/10 ${
+          className={`flex h-10 w-8 min-w-0 items-center justify-center rounded-lg text-neutral-200 transition-colors hover:bg-white/10 ${
             shapesOpen ? "bg-white/10" : ""
           }`}
         >

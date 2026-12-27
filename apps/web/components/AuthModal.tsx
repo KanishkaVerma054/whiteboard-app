@@ -54,9 +54,9 @@ export function AuthModal({
   }, []);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto px-4 py-8">
+    <div className="fixed inset-0 z-50 flex justify-center overflow-y-auto px-4 py-8">
       <div
-        className={`absolute inset-0 ${theme === "navy" ? "bg-[#060b18]/70 backdrop-blur-sm" : "bg-black/50"} ${closing ? "auth-backdrop-out" : "auth-backdrop-in"}`}
+        className={`fixed inset-0 ${theme === "navy" ? "bg-[#060b18]/70 backdrop-blur-sm" : "bg-black/50"} ${closing ? "auth-backdrop-out" : "auth-backdrop-in"}`}
         onClick={close}
         aria-hidden="true"
       />
@@ -65,7 +65,9 @@ export function AuthModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`relative w-full max-w-md ${closing ? "auth-card-out" : "auth-card-in"}`}
+        // my-auto, not items-center on the parent: when the card is taller than the screen (landscape
+        // phone, keyboard open), items-center pushes its top out of reach of scrolling
+        className={`relative my-auto h-fit w-full max-w-md ${closing ? "auth-card-out" : "auth-card-in"}`}
         // the card's own animation ending (not a bubbled one from inside it) finishes the close
         onAnimationEnd={(e) => {
           if (closing && e.target === e.currentTarget) onClosed();

@@ -8,6 +8,14 @@ export const ROTATE_HANDLE_OFFSET = 24; // px above the box's top edge, constant
 export const SELECTION_COLOR = "#3182ed" // or "#6965db"; 
 export const SELECTION_PADDING = 4; // px gap between a shape and its selection outline, constant on screen regardless of zoom
 export const ERASER_TOLERANCE = 6;
+
+// touch: all in screen px except DOUBLE_TAP_MS
+export const TOUCH_TAP_SLOP = 6; // a finger that moved less than this is still a tap
+export const TOUCH_HANDLE_SIZE = 28; // hit area of a resize handle (drawn at HANDLE_SCREEN_SIZE)
+export const TOUCH_ROTATE_RADIUS = 18;
+export const TOUCH_HIT_PADDING = 12; // like HIT_TEST_PADDING, for a finger
+export const DOUBLE_TAP_MS = 300;
+export const DOUBLE_TAP_DISTANCE = 30;
 export const ERASER_DIM_OPACITY = 0.3
 
 export type FontFamily = "hand-drawn" | "sans" | "code";

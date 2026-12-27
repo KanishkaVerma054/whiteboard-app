@@ -92,7 +92,8 @@ export function HeroSketch() {
           textAnchor="middle"
           fontFamily="HandDrawn, cursive"
           fontSize={l.size ?? 20}
-          className="sketch-label"
+          // the drawing shrinks with the screen; bigger labels on phones keep them readable
+          className={`sketch-label ${l.size ? "max-sm:text-[21px]" : "max-sm:text-[26px]"}`}
           style={{ animationDelay: `${300 + steps.length * STEP_MS}ms` }}
         >
           {l.text}

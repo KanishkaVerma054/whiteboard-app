@@ -40,19 +40,19 @@ function Logo() {
 export default function Home() {
   return (
     <AuthModalProvider>
-      <div className="landing-board min-h-screen text-[#e8ecf6]">
+      <div className="landing-board min-h-dvh text-[#e8ecf6]">
         <header className="mx-auto flex max-w-6xl items-center justify-between px-5 py-5 sm:px-8">
           <Logo />
           <NavActions />
         </header>
 
         <main>
-          <section className="mx-auto grid max-w-6xl items-center gap-12 px-5 pb-20 pt-10 sm:px-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-14 lg:pt-16">
+          <section className="mx-auto grid max-w-6xl items-center gap-12 px-5 pb-16 pt-8 sm:px-8 sm:pb-20 sm:pt-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-14 lg:pt-16">
             <div>
-              <h1 className="font-display text-5xl font-extrabold leading-[0.95] tracking-[-0.035em] sm:text-6xl lg:text-[4.5rem]">
+              <h1 className="font-display max-lg:text-balance text-[clamp(2.5rem,12.5vw,3.75rem)] font-extrabold leading-[0.95] tracking-[-0.035em] lg:text-[4.5rem]">
                 Sketch it out before you build it.
               </h1>
-              <p className="mt-6 max-w-md text-lg leading-relaxed text-[#9aa8c7]">
+              <p className="mt-6 max-w-md text-base sm:text-lg leading-relaxed text-[#9aa8c7]">
                 A whiteboard for diagrams that look drawn by hand. Start on a blank canvas right now, no account needed.
               </p>
               <div className="mt-9">
@@ -71,7 +71,7 @@ export default function Home() {
                   {TOOLBAR.map((Icon, i) => (
                     <span
                       key={i}
-                      className={`flex h-8 w-8 items-center justify-center rounded-lg ${
+                      className={`flex h-7 w-7 items-center justify-center rounded-lg sm:h-8 sm:w-8 ${
                         i === 2 ? "bg-[#4a8cf7] text-white" : "text-neutral-300"
                       }`}
                     >
@@ -80,14 +80,14 @@ export default function Home() {
                   ))}
                 </div>
               </div>
-              <div className="canvas-dots px-3 py-6 sm:px-6">
+              <div className="canvas-dots px-2 py-5 sm:py-6 sm:px-6">
                 <HeroSketch />
               </div>
             </div>
           </section>
 
           <section className="border-t border-white/10 bg-[#0c1326]/60">
-            <div className="mx-auto grid max-w-6xl gap-10 px-5 py-16 sm:px-8 md:grid-cols-3 md:gap-12">
+            <div className="mx-auto grid max-w-6xl gap-10 px-5 py-12 sm:py-16 sm:px-8 md:grid-cols-3 md:gap-12">
               {FEATURES.map((f) => (
                 <div key={f.title}>
                   <h2 className="font-display text-xl font-bold tracking-tight">{f.title}</h2>
@@ -99,11 +99,13 @@ export default function Home() {
         </main>
 
         <footer className="border-t border-white/10">
-          <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-8 text-sm text-[#9aa8c7] sm:px-8">
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-8 text-sm text-[#9aa8c7] sm:px-8">
             <p>thinkdraw, a whiteboard for thinking out loud.</p>
             <a
-              href="https://github.com"
-              aria-label="GitHub"
+              href="https://github.com/KanishkaVerma054/whiteboard-app"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="GitHub repository"
               className="rounded-md p-1 transition-colors hover:text-[#e8ecf6] focus-visible:outline-2 focus-visible:outline-[#6ea2f8]"
             >
               <GithubIcon className="h-5 w-5" />

@@ -56,19 +56,20 @@ const RoomCanvas = ({ roomId }: { roomId: string }) => {
       />
       <div
         inert={!sidebarOpen}
-        className={`fixed left-0 top-0 z-50 h-full transition-transform duration-300 ease-out ${
+        className={`fixed left-0 top-0 z-50 h-dvh w-72 max-w-[calc(100vw-4rem)] transition-transform duration-300 ease-out ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
         <RoomsSidebar activeRoomId={roomId} open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       </div>
       {/* the toggle rides along the sidebar's right edge: top-left when closed, next to the panel when open.
-          left-76 = the sidebar's w-72 (18rem) + 1rem gap */}
+          19rem = the sidebar's w-72 (18rem) + 1rem gap; on very narrow phones the sidebar is
+          100vw - 4rem instead, so the button stays on screen */}
       <button
         title={sidebarOpen ? "Close sidebar" : "My rooms"}
         aria-expanded={sidebarOpen}
         className={`fixed top-4 z-50 rounded-lg bg-neutral-800 p-2 text-white transition-[left] duration-300 ease-out hover:bg-neutral-700 select-none ${
-          sidebarOpen ? "left-76" : "left-4"
+          sidebarOpen ? "left-[min(19rem,calc(100vw-3.25rem))]" : "left-4"
         }`}
         onClick={() => setSidebarOpen((o) => !o)}
       >
@@ -76,13 +77,13 @@ const RoomCanvas = ({ roomId }: { roomId: string }) => {
       </button>
       {accessLost && (
         // an overlay, not a redirect: the guest should see why the canvas stopped
-        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-neutral-950/90 text-white select-none">
+        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-neutral-950/90 px-6 text-center text-white select-none">
           <p className="text-lg">
             {accessLost === "revoked"
               ? "The owner stopped sharing this room."
               : "You don't have access to this room. Ask the owner for a new link."}
           </p>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap justify-center gap-2">
             <button className="rounded-lg bg-neutral-800 px-4 py-2 hover:bg-neutral-700" onClick={() => router.push("/dashboard")}>
               Go to my rooms
             </button>

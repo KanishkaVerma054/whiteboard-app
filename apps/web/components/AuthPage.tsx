@@ -63,7 +63,7 @@ export const AuthCard = ({
 }: AuthCardProps) => {
   const router = useRouter();
   const t = THEMES[theme];
-  const inputClass = `w-full rounded-lg border px-4 py-2.5 text-sm outline-none transition focus:ring-1 disabled:opacity-60 ${t.input}`;
+  const inputClass = `w-full rounded-lg border px-4 py-2.5 text-base outline-none transition focus:ring-1 disabled:opacity-60 md:text-sm ${t.input}`; // 16px on phones: iOS zooms the page into smaller inputs
   const labelClass = `mb-1.5 block text-sm font-semibold ${t.label}`;
   const switchClass = `font-semibold hover:underline ${t.link}`;
   const [username, setUsername] = useState("");
@@ -131,7 +131,7 @@ export const AuthCard = ({
   };
 
   return (
-    <div className={`relative w-full max-w-md rounded-2xl border px-6 py-10 sm:px-10 ${t.card}`}>
+    <div className={`relative w-full max-w-md rounded-2xl border px-5 py-8 sm:px-10 sm:py-10 ${t.card}`}>
       <button
         type="button"
         onClick={onClose}
@@ -276,7 +276,7 @@ export const AuthPage = ({ isSignin }: { isSignin: boolean }) => {
   };
 
   return (
-    <div className="flex min-h-screen w-screen items-center justify-center landing-board px-4">
+    <div className="flex min-h-dvh w-full items-center justify-center landing-board px-4 py-8">
       <AuthCard isSignin={isSignin} callbackUrl={callbackUrl} onClose={handleClose} />
     </div>
   );
