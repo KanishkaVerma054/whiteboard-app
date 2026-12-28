@@ -1,84 +1,107 @@
-# Turborepo starter
+# 🎨 thinkdraw | A whiteboard for thinking out loud
 
-This Turborepo starter is maintained by the Turborepo core team.
+---
 
-## Using this example
+**thinkdraw** is a real-time collaborative whiteboard inspired by Excalidraw. Sketch on your own in a local canvas, or create a room, share the link, and draw together live — with hand-drawn shapes, live cursors, and instant sync over WebSockets.
 
-Run the following command:
+🌐 **Live:** https://draw.devadept.tech
+
+---
+
+### ✅ Core Features
+
+- **Shapes & Tools**: Rectangle, ellipse, diamond, line, arrow, pencil, and editable text
+- **Hand-drawn Look**: Rough.js "sloppiness" levels — architect, artist, cartoonist
+- **Styling**: Stroke colour, width and style (solid / dashed / dotted), background fill, rounded edges
+- **Text**: Hand-drawn, simple, and code fonts, sizes S–XL, alignment
+- **Selection**: Select, move, and resize shapes
+- **Eraser**: Remove shapes with a fading eraser trail
+- **Infinite Canvas**: Pan and zoom, with the viewport remembered per room
+
+---
+
+### 🔗 Collaboration
+
+- **Rooms**: Create rooms and manage them from your dashboard
+- **Share Links**: Invite guests with a share link, and revoke access at any time
+- **Real-time Sync**: Shape create / update / delete broadcast live over WebSockets
+- **Live Previews**: Others see a shape while it's still being drawn
+- **Live Cursors**: See where everyone in the room is pointing
+- **Horizontally Scalable**: ws-server instances share room events through Redis pub/sub
+
+---
+
+### 🧭 Modes
+
+- **Standalone Mode**: Draw locally without a room — saved in your browser
+- **Room Mode**: Collaborative sessions, persisted in Postgres
+- **Import**: Move your local drawing into a new room
+
+---
+
+### ⚙️ Tech Stack
+
+- **Monorepo**: Turborepo + pnpm
+- **Frontend**: Next.js, React, TypeScript, Tailwind CSS
+- **Canvas**: HTML Canvas API + custom engine (`Game` class) + Rough.js
+- **Backend**: Express (HTTP API, JWT auth) and `ws` (WebSocket server)
+- **Data**: PostgreSQL with Prisma, Redis pub/sub
+
+---
+
+### 🗂️ Project Structure
+
+```
+apps/
+  web/            Next.js frontend (canvas engine in app/draw/)
+  http-server/    REST API — auth, rooms, sharing        :3001
+  ws-server/      Real-time drawing sync                  :4000
+packages/
+  db/             Prisma schema, migrations and client
+  redis/          Shared Redis client and channels
+  common/         Shared zod schemas
+  backend-common/ Shared backend config (JWT secret)
+  ui/             Shared React components
+docker/           Dockerfiles for web, http-server and ws-server
+infra/            Kubernetes manifests
+```
+
+---
+
+### 🚀 Getting Started
+
+**With Docker Compose** (Postgres, Redis and all three apps):
 
 ```sh
-npx create-turbo@latest
+cp .env.example .env    # fill in the values
+docker compose up --build
 ```
 
-## What's inside?
+**Or locally:**
 
-This Turborepo includes the following packages/apps:
-
-### Apps and Packages
-
-- `docs`: a [Next.js](https://nextjs.org/) app
-- `web`: another [Next.js](https://nextjs.org/) app
-- `@repo/ui`: a stub React component library shared by both `web` and `docs` applications
-- `@repo/eslint-config`: `eslint` configurations (includes `eslint-config-next` and `eslint-config-prettier`)
-- `@repo/typescript-config`: `tsconfig.json`s used throughout the monorepo
-
-Each package/app is 100% [TypeScript](https://www.typescriptlang.org/).
-
-### Utilities
-
-This Turborepo has some additional tools already setup for you:
-
-- [TypeScript](https://www.typescriptlang.org/) for static type checking
-- [ESLint](https://eslint.org/) for code linting
-- [Prettier](https://prettier.io) for code formatting
-
-### Build
-
-To build all apps and packages, run the following command:
-
-```
-cd my-turborepo
-pnpm build
-```
-
-### Develop
-
-To develop all apps and packages, run the following command:
-
-```
-cd my-turborepo
+```sh
+pnpm install
+docker compose up -d postgres redis   # or use your own Postgres + Redis
+pnpm db:migrate
 pnpm dev
 ```
 
-### Remote Caching
+Then open http://localhost:3000.
 
-> [!TIP]
-> Vercel Remote Cache is free for all plans. Get started today at [vercel.com](https://vercel.com/signup?/signup?utm_source=remote-cache-sdk&utm_campaign=free_remote_cache).
+Environment variables are listed in the `.env.example` files (repo root, and in each app and package that needs them).
 
-Turborepo can use a technique known as [Remote Caching](https://turbo.build/repo/docs/core-concepts/remote-caching) to share cache artifacts across machines, enabling you to share build caches with your team and CI/CD pipelines.
+---
 
-By default, Turborepo will cache locally. To enable Remote Caching you will need an account with Vercel. If you don't have an account you can [create one](https://vercel.com/signup?utm_source=turborepo-examples), then enter the following commands:
+### ☁️ Deployment
 
-```
-cd my-turborepo
-npx turbo login
-```
+- **CI**: GitHub Actions builds a Docker image per app on push (tagged with the commit SHA) and pushes it to Docker Hub
+- **Cluster**: Kubernetes (Civo k3s)
+- **Ingress**: F5 NGINX Ingress Controller, with WebSocket support
+- **TLS**: cert-manager + Let's Encrypt
+- **Database**: CloudNativePG (Postgres) and Redis, running in the cluster
 
-This will authenticate the Turborepo CLI with your [Vercel account](https://vercel.com/docs/concepts/personal-accounts/overview).
+---
 
-Next, you can link your Turborepo to your Remote Cache by running the following command from the root of your Turborepo:
+### 🌍 Contributing
 
-```
-npx turbo link
-```
-
-## Useful Links
-
-Learn more about the power of Turborepo:
-
-- [Tasks](https://turbo.build/repo/docs/core-concepts/monorepos/running-tasks)
-- [Caching](https://turbo.build/repo/docs/core-concepts/caching)
-- [Remote Caching](https://turbo.build/repo/docs/core-concepts/remote-caching)
-- [Filtering](https://turbo.build/repo/docs/core-concepts/monorepos/filtering)
-- [Configuration Options](https://turbo.build/repo/docs/reference/configuration)
-- [CLI Usage](https://turbo.build/repo/docs/reference/command-line-reference)
+This is a learning project, and contributions are welcome! Fork the repo, create a branch, and open a pull request — or open an issue for bugs and ideas.
